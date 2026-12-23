@@ -39,3 +39,7 @@ tests/        physics/ unit/ import/ ui/ fixtures/
 8. Make ordinary implementation choices without asking. Ask only if the choice changes what the user can do.
 9. Nothing may assume the model is a car. Never install Blender or OpenFOAM; detect them.
 10. Uploaded models are untrusted: parse in worker processes with memory limit and timeout; never run scripts in them.
+
+## Known limits
+
+Read [docs/measurements.md](docs/measurements.md) before making any accuracy claim in the app: absolute drag does not converge with the grid and lift changes sign. Same-grid comparisons passed the trend check.

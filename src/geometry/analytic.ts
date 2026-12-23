@@ -61,3 +61,12 @@ export function ahmed(N: number, regions = false): VoxelModel {
   return fromInside([NX, NY, NZ], N, inside, 'Ahmed body', h, undefined,
     regions ? { names: ['Front', 'Middle', 'Slant', 'Base'], of: region } : undefined);
 }
+
+/** Plain box with the Ahmed body's length, width, height and ground clearance, in the same tunnel. */
+export function ahmedBox(N: number): VoxelModel {
+  const NX = Math.trunc(4.5 * N), NY = Math.trunc(1.6 * N), h = 1.044 / N;
+  return fromInside([NX, NY, N], N, (px, py, pz) => {
+    const X = px * h - 1.044, Y = Math.abs((py - NY / 2) * h), Z = pz * h - 0.05;
+    return X >= 0 && X <= 1.044 && Y <= 0.389 / 2 && Z >= 0 && Z <= 0.288;
+  }, 'Box', h);
+}

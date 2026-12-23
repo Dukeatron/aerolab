@@ -1,0 +1,20 @@
+# Measured solver behaviour
+
+Apple M5 Pro, 24 GB. Prototype tunnel of SPEC 5.2, moving ground, U 0.1, Re 4.29e6, T 6 (N 48: T 7), second half averaged, f16 unless noted.
+Reproduce with `scripts/ahmed-fine.ts`, `scripts/ahmed-friction.ts` and `scripts/trend-check.ts` through `scripts/run-ts.sh`.
+
+| N | Ahmed Cd | Ahmed Cl | Box Cd | Box Cl |
+|---|---|---|---|---|
+| 48 | 0.629 | -0.224 | 1.083 | -0.030 |
+| 72 | 0.622 | -0.762 | 0.871 | -0.552 |
+| 96 | 0.459 | -0.082 | 0.757 | -0.366 |
+| 128 | 0.410 | -0.166 | 0.794 | -0.279 |
+| 160 | 0.492 (f32 0.494) | +0.130 (f32 +0.113) | 1.058, still drifting up | +0.268 |
+
+- **Trend check, first half: passes.** The box has clearly more drag at every grid. The rear-wing half needs the sample car (phase 5).
+- **Drag does not converge with the grid**, and lift changes sign. Published Ahmed Cd is about 0.29. Do not describe Fine as more
+  accurate than Standard, and flag lift and downforce from Live mode as unreliable until this is resolved.
+- The scheme, C oracle included, amplifies tiny disturbances in free air at about Re 10,000 and above. Raising tau0 to 0.502 at N 160
+  lowers Cd only to 0.467.
+- At N 96, friction applied along the body's long edges is 4.6 times what the wall model asks for (about 0.016 of Cd). The main cause
+  of the excess drag has not been found.
