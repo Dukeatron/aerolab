@@ -27,3 +27,11 @@ export const SAMPLES = {
 } satisfies Record<string, () => ImportedModel>;
 export type SampleName = keyof typeof SAMPLES;
 
+/** A loft of rectangles along x gives the Ahmed body, 25° slant: 1.044 x 0.389 x 0.288 m, front edges rounded at 0.1 m. */
+function ahmed(): Part {
+  const L = 1.044, H = 0.288, B = 0.389, r = 0.1, a = (25 * Math.PI) / 180, xs = L - 0.222 * Math.cos(a), X = [...Array.from({ length: 25 }, (_, i) => r * (1 - Math.cos((i / 24) * (Math.PI / 2)))), xs, L], pos: number[] = [], idx: number[] = [];
+  for (const x of X) { const d = Math.max(0, r - x), in_ = r - Math.sqrt(Math.max(0, r * r - d * d)), y = B / 2 - in_, top = Math.min(H - in_, x > xs ? H - (x - xs) * Math.tan(a) : H); pos.push(-x, -y, in_, -x, y, in_, -x, y, top, -x, -y, top); }
+  const quad = (p: number, q: number, s: number, t: number) => idx.push(p, q, s, p, s, t); for (let i = 0; i + 1 < X.length; i++) for (let k = 0; k < 4; k++) quad(4 * i + k, 4 * (i + 1) + k, 4 * (i + 1) + ((k + 1) % 4), 4 * i + ((k + 1) % 4));
+  quad(0, 1, 2, 3); const e = 4 * (X.length - 1); quad(e, e + 3, e + 2, e + 1); return { name: 'Reference car', positions: Float32Array.from(pos), index: Uint32Array.from(idx) };
+}
+export const REFERENCES = { slow: () => model([part('Slow sphere', new SphereGeometry(0.5, 128, 96))]), fast: () => model([part('Fast sphere', new SphereGeometry(0.5, 128, 96))]), ahmed: () => model([ahmed()]) };

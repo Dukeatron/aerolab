@@ -1,19 +1,26 @@
 // Half-resolution flow textures shared by every view: velocity / U in rgb, pressure coefficient in a. Live and averaged.
 import type { LbmSolver } from '../solver/lbm';
+import type { Recorder, VolumeStats } from '../record/recorder';
 import { bufferOf, C } from '../solver/lattice';
 
-export class FlowField {
+/** What the views draw from: the running solver, or a saved run. */
+export interface FlowSource {
+  readonly size: [number, number, number]; readonly live: GPUTexture; readonly mean: GPUTexture; readonly air: GPUTexture; readonly samples: number;
+  updateLive(enc: GPUCommandEncoder): void; updateMean(enc: GPUCommandEncoder): void; dispose(): void;
+}
+
+export class FlowField implements FlowSource {
   readonly size: [number, number, number];
   readonly live: GPUTexture; readonly mean: GPUTexture; readonly air: GPUTexture;
   /** Number of samples in the average. */
-  samples = 0;
-  private readonly sums: GPUBuffer; private readonly params: GPUBuffer[] = [];
-  private readonly pipe: Record<'live' | 'add' | 'mean', GPUComputePipeline>;
-  private readonly liveBind: GPUBindGroup[][]; private readonly addBind: GPUBindGroup[][]; private readonly meanBind: GPUBindGroup; private readonly count: GPUBuffer;
-  constructor(private readonly s: LbmSolver) {
+  get samples(): number { return this.rec.samples; }
+  private readonly params: GPUBuffer[] = [];
+  private readonly pipe: Record<'live' | 'mean', GPUComputePipeline>;
+  private readonly liveBind: GPUBindGroup[][]; private readonly meanBind: GPUBindGroup; private readonly count: GPUBuffer;
+  constructor(private readonly s: LbmSolver, private readonly rec: Recorder) {
     const d = s.device, [NX, NY, NZ] = s.model.dims, T = s.f16 ? 'f16' : 'f32', k = s.f16 ? '*3.0517578125e-05' : '';
     this.size = [NX >> 1, NY >> 1, NZ >> 1]; const [X, Y, Z] = this.size;
-    const tex = (format: GPUTextureFormat) => d.createTexture({ size: this.size, dimension: '3d', format, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    const tex = (format: GPUTextureFormat) => d.createTexture({ size: this.size, dimension: '3d', format, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
     this.live = tex('rgba16float'); this.mean = tex('rgba16float');
     this.air = d.createTexture({ size: this.size, dimension: '3d', format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     const air = new Uint8Array(X * Y * Z), f = s.model.flags;
@@ -23,7 +30,6 @@ export class FlowField {
       air[o] = Math.round((n / 8) * 255);
     }
     d.queue.writeTexture({ texture: this.air }, air, { bytesPerRow: X, rowsPerImage: Y }, this.size);
-    this.sums = d.createBuffer({ size: X * Y * Z * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
     this.count = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const sum = (a: number) => C.map((c, i) => (c[a] ? `${c[a]! > 0 ? '+' : '-'}g${i}` : '')).join('').replace(/^\+/, '');
     const code = (body: string, extra: string) => /* wgsl */ `${s.f16 ? 'enable f16;' : ''}
@@ -52,9 +58,8 @@ fn cell(x: u32, y: u32, z: u32) -> array<f32,5> {
     const make = (c: string) => d.createComputePipeline({ layout: 'auto', compute: { module: d.createShaderModule({ code: c }), entryPoint: 'main' } });
     this.pipe = {
       live: make(code('textureStore(out, id, v);', '@group(0) @binding(5) var out: texture_storage_3d<rgba16float, write>;')),
-      add: make(code(`acc[(id.z*${Y}u+id.y)*${X}u+id.x] += v;`, '@group(0) @binding(5) var<storage, read_write> acc: array<vec4f>;')),
       mean: make(`@group(0) @binding(0) var<uniform> n: vec4f; @group(0) @binding(1) var<storage, read> acc: array<vec4f>; @group(0) @binding(2) var out: texture_storage_3d<rgba16float, write>;
-@compute @workgroup_size(32, 2, 2) fn main(@builtin(global_invocation_id) id: vec3u) { if (id.x >= ${X}u || id.y >= ${Y}u || id.z >= ${Z}u) { return; } textureStore(out, id, acc[(id.z*${Y}u+id.y)*${X}u+id.x]*n.x); }`),
+@compute @workgroup_size(32, 2, 2) fn main(@builtin(global_invocation_id) id: vec3u) { if (id.x >= ${X}u || id.y >= ${Y}u || id.z >= ${Z}u) { return; } textureStore(out, id, acc[((id.z*${Y}u+id.y)*${X}u+id.x)*3u]*n.x); }`),
     };
     const bind = (pipe: GPUComputePipeline, last: GPUBindingResource) => s.slabs.map((b, i) => b.pop.map((pop) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
       { binding: 0, resource: { buffer: this.params[i]! } }, ...pop.map((buffer, q) => ({ binding: 1 + q, resource: { buffer } })), { binding: 4, resource: { buffer: b.flags } }, { binding: 5, resource: last }] })));
@@ -62,8 +67,8 @@ fn cell(x: u32, y: u32, z: u32) -> array<f32,5> {
       const u = d.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }), a = new ArrayBuffer(32);
       new Uint32Array(a).set([b.nx, NY, NZ, b.x0, b.x0 + b.ghostL, b.x0 + b.nx - b.ghostR]); new Float32Array(a)[6] = s.settings.U; d.queue.writeBuffer(u, 0, a); this.params.push(u);
     }
-    this.liveBind = bind(this.pipe.live, this.live.createView()); this.addBind = bind(this.pipe.add, { buffer: this.sums });
-    this.meanBind = d.createBindGroup({ layout: this.pipe.mean.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.count } }, { binding: 1, resource: { buffer: this.sums } }, { binding: 2, resource: this.mean.createView() }] });
+    this.liveBind = bind(this.pipe.live, this.live.createView());
+    this.meanBind = d.createBindGroup({ layout: this.pipe.mean.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.count } }, { binding: 1, resource: { buffer: rec.halfSums } }, { binding: 2, resource: this.mean.createView() }] });
   }
   private run(enc: GPUCommandEncoder, pipe: GPUComputePipeline, binds: GPUBindGroup[]): void {
     const p = enc.beginComputePass(); p.setPipeline(pipe);
@@ -71,11 +76,26 @@ fn cell(x: u32, y: u32, z: u32) -> array<f32,5> {
     p.end();
   }
   updateLive(enc: GPUCommandEncoder): void { this.run(enc, this.pipe.live, this.liveBind.map((b) => b[this.s.current]!)); }
-  /** Adds the current state to the running average. */
-  accumulate(): void {
-    const enc = this.s.device.createCommandEncoder(); this.run(enc, this.pipe.add, this.addBind.map((b) => b[this.s.current]!));
-    this.samples++; this.s.device.queue.writeBuffer(this.count, 0, new Float32Array([1 / this.samples, 0, 0, 0])); this.s.device.queue.submit([enc.finish()]);
+  updateMean(enc: GPUCommandEncoder): void { if (!this.samples) return; this.s.device.queue.writeBuffer(this.count, 0, new Float32Array([1 / this.samples, 0, 0, 0])); this.run(enc, this.pipe.mean, [this.meanBind]); }
+  dispose(): void { for (const x of [this.live, this.mean, this.air, this.count, ...this.params]) x.destroy(); }
+}
+
+/** Velocity and pressure at half resolution as 16-bit values, four per cell. */
+export async function readTexture(d: GPUDevice, t: GPUTexture, size: readonly number[]): Promise<Float16Array> {
+  const [X, Y, Z] = size as [number, number, number], row = Math.ceil((X * 8) / 256) * 256, b = d.createBuffer({ size: row * Y * Z, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), e = d.createCommandEncoder();
+  e.copyTextureToBuffer({ texture: t }, { buffer: b, bytesPerRow: row, rowsPerImage: Y }, [X, Y, Z]); d.queue.submit([e.finish()]); await b.mapAsync(GPUMapMode.READ);
+  const all = new Float16Array(b.getMappedRange()), out = new Float16Array(X * Y * Z * 4); for (let r = 0; r < Y * Z; r++) out.set(all.subarray((r * row) / 2, (r * row) / 2 + X * 4), r * X * 4); b.destroy(); return out;
+}
+/** A saved run's average flow. `show` swaps in one snapshot as the live picture. */
+export class StoredFlow implements FlowSource {
+  readonly size: [number, number, number]; readonly live: GPUTexture; readonly mean: GPUTexture; readonly air: GPUTexture; readonly samples: number;
+  constructor(private readonly d: GPUDevice, half: VolumeStats, solid: Uint8Array, dims: readonly [number, number, number]) {
+    this.size = half.region.size; this.samples = Math.max(1, half.samples); const [X, Y, Z] = this.size, usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST, tex = (format: GPUTextureFormat) => d.createTexture({ size: this.size, dimension: '3d', format, usage });
+    this.live = tex('rgba16float'); this.mean = tex('rgba16float'); this.air = tex('r8unorm'); const v = new Float16Array(X * Y * Z * 4), a = new Uint8Array(X * Y * Z), [NX, NY] = dims;
+    for (let z = 0, c = 0; z < Z; z++) for (let y = 0; y < Y; y++) for (let x = 0; x < X; x++, c++) { for (let i = 0; i < 4; i++) v[4 * c + i] = half.data[12 * c + i]!; const o = (2 * z * NY + 2 * y) * NX + 2 * x; let n = 0; for (let q = 0; q < 8; q++) if (!solid[o + (q & 1) + ((q >> 1) & 1) * NX + (q >> 2) * NX * NY]) n++; a[c] = Math.round((n / 8) * 255); }
+    this.show(v); d.queue.writeTexture({ texture: this.mean }, v, { bytesPerRow: X * 8, rowsPerImage: Y }, this.size); d.queue.writeTexture({ texture: this.air }, a, { bytesPerRow: X, rowsPerImage: Y }, this.size);
   }
-  updateMean(enc: GPUCommandEncoder): void { if (this.samples) this.run(enc, this.pipe.mean, [this.meanBind]); }
-  dispose(): void { for (const x of [this.live, this.mean, this.air, this.sums, this.count, ...this.params]) x.destroy(); }
+  show(v: Float16Array<ArrayBuffer>): void { this.d.queue.writeTexture({ texture: this.live }, v, { bytesPerRow: this.size[0] * 8, rowsPerImage: this.size[1] }, this.size); }
+  updateLive(): void { /* already there */ } updateMean(): void { /* already there */ }
+  dispose(): void { for (const t of [this.live, this.mean, this.air]) t.destroy(); }
 }

@@ -1,5 +1,6 @@
 import { Matrix4, PerspectiveCamera, Vector3, WebGPUCoordinateSystem } from 'three';
 
+export interface Pose { az: number; el: number; dist: number; target: [number, number, number]; scale: number }
 /** Orbit camera, z up. Mouse drag or two fingers orbit, pinch zooms, Shift pans. */
 export class OrbitCamera {
   readonly eye = new Vector3(); readonly matrix = new Matrix4();
@@ -33,6 +34,9 @@ export class OrbitCamera {
     this.cam.aspect = aspect; this.cam.near = this.dist * 0.01; this.cam.far = this.dist + this.scale * 20; this.cam.position.copy(this.eye); this.cam.lookAt(this.target);
     this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld(); this.matrix.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse);
   }
+  /** Everything that sets the picture, so views can be linked and shots repeated. */
+  get pose(): Pose { return { az: this.az, el: this.el, dist: this.dist, target: this.target.toArray() as Pose['target'], scale: this.scale }; }
+  set pose(p: Pose) { this.az = p.az; this.el = p.el; this.dist = p.dist; this.scale = p.scale; this.target.fromArray(p.target); }
   /** Which way +x, the airflow, points on screen, in degrees clockwise from right. */
   windAngle(): number { return (Math.atan2(-Math.cos(this.az) * Math.sin(this.el), -Math.sin(this.az)) * 180) / Math.PI; }
   dispose(): void { for (const f of this.off) f(); }

@@ -5,7 +5,7 @@ import { DISCARD } from '../analysis/statistics';
 import { history } from './engine';
 
 /** A canvas cannot read light-dark(), so let the browser work the colour out first. */
-function css(name: string): string { const e = document.createElement('i'); e.style.color = `var(${name})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; }
+export function css(name: string): string { const e = document.createElement('i'); e.style.color = `var(${name})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; }
 /** Live drag and lift coefficients. Both are dimensionless, so they share one axis. */
 export function Graph({ dark }: { dark: boolean }) {
   const box = useRef<HTMLDivElement>(null);
@@ -21,7 +21,7 @@ export function Graph({ dark }: { dark: boolean }) {
       } } },
       axes: [{ ...axis, size: 26, values: (_u, v) => v.map((x) => `${x}`), grid: { show: false } }, { ...axis, size: 44 }],
       series: [{ label: 'Body lengths of air', value: (_u, v) => (v == null ? '–' : v.toFixed(1)) }, { label: 'Drag, Cd', stroke: css('--series-1'), width: 2, value: (_u, v) => (v == null ? '–' : v.toFixed(3)) }, { label: 'Lift, Cl', stroke: css('--series-2'), width: 2, value: (_u, v) => (v == null ? '–' : v.toFixed(3)) }],
-      hooks: { drawClear: [(u) => { const x = u.valToPos(DISCARD, 'x', true); u.ctx.save(); u.ctx.fillStyle = css('--wash'); u.ctx.fillRect(u.bbox.left, u.bbox.top, x - u.bbox.left, u.bbox.height); u.ctx.fillStyle = ink; u.ctx.font = `${11 * devicePixelRatio}px -apple-system, system-ui`; u.ctx.textAlign = 'left'; u.ctx.textBaseline = 'alphabetic'; u.ctx.fillText('Settling, not counted', u.bbox.left + 8 * devicePixelRatio, u.bbox.top + 15 * devicePixelRatio); u.ctx.restore(); }] },
+      hooks: { drawClear: [(u) => { const x = u.valToPos(DISCARD, 'x', true); u.ctx.save(); u.ctx.fillStyle = css('--wash'); u.ctx.fillRect(u.bbox.left, u.bbox.top, x - u.bbox.left, u.bbox.height); u.ctx.restore(); }], draw: [(u) => { u.ctx.save(); u.ctx.lineWidth = 4 * devicePixelRatio; u.ctx.strokeStyle = css('--wash'); u.ctx.lineJoin = 'round'; u.ctx.fillStyle = ink; u.ctx.font = `${11 * devicePixelRatio}px -apple-system, system-ui`; u.ctx.textAlign = 'left'; u.ctx.textBaseline = 'alphabetic'; for (const f of ['strokeText', 'fillText'] as const) u.ctx[f]('Settling, not counted', u.bbox.left + 8 * devicePixelRatio, u.bbox.top + 15 * devicePixelRatio); u.ctx.restore(); }] },
     }, [[], [], []], el);
     let seen = -1;
     const timer = setInterval(() => {

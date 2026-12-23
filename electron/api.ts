@@ -8,7 +8,14 @@ export interface MacInfo {
 export type MenuCommand = 'open' | 'save' | 'export' | 'settings' | 'present' | 'help' | 'screenshot' | 'frame' | 'validation';
 export type ThermalState = 'unknown' | 'nominal' | 'fair' | 'serious' | 'critical';
 
+export interface RunFiles {
+  list(): Promise<{ id: string; meta: unknown; bytes: number }[]>; files(id: string): Promise<{ name: string; bytes: number }[]>;
+  read(id: string, name: string): Promise<Uint8Array | null>; write(id: string, name: string, data: Uint8Array): Promise<void>;
+  /** Deletes a run, or only its files that start with `prefix`. */
+  remove(id: string, prefix?: string): Promise<void>; /** Free disk space in bytes. */ free(): Promise<number>;
+}
 export interface AeroApi {
+  runs: RunFiles;
   info(): Promise<MacInfo>;
   /** Remembers the last start-up GPU report, which `--gpu-report` also prints. */
   gpuReport(report: Record<string, unknown>): void;
@@ -16,6 +23,11 @@ export interface AeroApi {
   importPaths(paths: string[], o?: { deflection?: number; time?: number }): Promise<ImportReply>;
   /** The path of a file dropped on the window. */
   pathOf(file: File): string;
+  /** Asks where to put a new folder. Null when cancelled. */
+  exportFolder(name: string): Promise<{ token: string; path: string } | null>;
+  exportFile(token: string, name: string, data: Uint8Array): Promise<void>;
+  /** Reads an .aerolab file, and nothing else. */
+  readProject(path: string): Promise<Uint8Array | null>;
   saveFile(name: string, data: Uint8Array): Promise<boolean>;
   /** Keeps the Mac awake while true. */
   running(on: boolean): void;

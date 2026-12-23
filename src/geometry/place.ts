@@ -23,6 +23,12 @@ export interface Placement {
   seal?: number;
   /** Wheels that are one piece with the body: cylinders given in metres from the nose, mirrored left and right. */
   axles?: { front: number; rear: number; radius: number; width: number };
+  /** Round parts turning at a chosen speed about their own axis; positive is right-handed. */
+  spins?: { part: number; rpm: number }[];
+  /** One part turned about its own middle, nose up positive, for example a wing. */
+  tilt?: { part: number; degrees: number };
+  /** The file was split into loose pieces, so part numbers count pieces. */
+  split?: boolean;
   /** Parts whose gaps stay open. */
   noSeal?: ReadonlySet<number>;
 }
@@ -117,6 +123,10 @@ export function arrange(imported: ImportedModel, p: Placement): Arranged {
       const w = (M[a]![0] * q[i]! + M[a]![1] * q[i + 1]! + M[a]![2] * q[i + 2]!) * p.unit; v[at++] = w;
       if (w < b.min[a]!) b.min[a] = w; if (w > b.max[a]!) b.max[a] = w;
     }
+    if (p.tilt?.degrees && p.tilt.part === shown[s]!.i) { // about the part's own cross-flow axis, through the middle of its box
+      const [x0, z0] = [(b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2], c = Math.cos((p.tilt.degrees * Math.PI) / 180), k = Math.sin((p.tilt.degrees * Math.PI) / 180); for (let a = 0; a < 3; a++) { b.min[a] = Infinity; b.max[a] = -Infinity; }
+      for (let i = 3 * first; i < at; i += 3) { const x = v[i]! - x0, z = v[i + 2]! - z0; v[i] = x0 + c * x + k * z; v[i + 2] = z0 - k * x + c * z; for (let a = 0; a < 3; a++) { b.min[a] = Math.min(b.min[a]!, v[i + a]!); b.max[a] = Math.max(b.max[a]!, v[i + a]!); } }
+    }
     for (let a = 0; a < 3; a++) { min[a] = Math.min(min[a]!, b.min[a]!); max[a] = Math.max(max[a]!, b.max[a]!); }
     const n = part.index?.length ?? Math.floor(q.length / 9) * 3;
     for (let i = 0; i + 2 < n; i += 3) { for (let c = 0; c < 3; c++) idx[ti * 3 + c] = first + (part.index ? part.index[i + c]! : i + c); tri[ti++] = slotOf.get(s)!; }
@@ -132,7 +142,7 @@ export function arrange(imported: ImportedModel, p: Placement): Arranged {
 export const axleCylinders = (a: NonNullable<Placement['axles']>, size: Vec3): { center: Vec3; radius: number; width: number }[] =>
   [a.front, a.rear].flatMap((x) => [a.width / 2, size[1] - a.width / 2].map((y) => ({ center: [x, y, a.radius] as Vec3, radius: a.radius, width: a.width })));
 
-export function voxelizeArranged(m: Arranged, p: Placement, N: number, U = 0.1): Placed {
+export function voxelizeArranged(m: Arranged, p: Placement, N: number, U = 0.1, V = 0): Placed {
   const warnings = [...m.warnings], wheelSet = new Set(p.wheels), t = tunnel(m.size, m.frontal, N, p.ground, p.clearance ?? 0), h = t.cell;
   // Tyres sink about one cell into the ground, so no false gap forms under them.
   const onWheels = p.type === 'vehicle' && p.ground !== 'none' && !p.clearance && (wheelSet.size > 0 || !!p.axles);
@@ -144,14 +154,19 @@ export function voxelizeArranged(m: Arranged, p: Placement, N: number, U = 0.1):
   });
   const spin = new Map(wheels.map((w) => [w.part, w])), front = wheels.length ? Math.min(...wheels.map((w) => w.center[0])) : 0;
   const rolls = p.type === 'vehicle' && p.axles && !wheels.length ? axleCylinders(p.axles, m.size).map((w) => ({ center: cells(w.center), radius: w.radius / h, width: w.width / h })) : [];
+  // The axis of a round part is the direction whose other two sizes match best.
+  const turning = new Map((p.spins ?? []).filter((q) => V > 0 && !wheelSet.has(q.part)).flatMap((q) => { const b = m.boxes.find((x) => x.part === q.part); if (!b || !q.rpm) return []; const lo = cells(b.min), hi = cells(b.max), d = lo.map((c, a) => hi[a]! - c), odd = [0, 1, 2].map((a) => Math.abs(d[(a + 1) % 3]! - d[(a + 2) % 3]!)), axis = odd.indexOf(Math.min(...odd));
+    let k = ((q.rpm * 2 * Math.PI) / 60) * (h / V) * U; const rim = (Math.abs(k) * Math.max(d[(axis + 1) % 3]!, d[(axis + 2) % 3]!)) / 2; if (rim > 0.25) { warnings.push(`${m.names[m.slot.get(q.part)!]} turns too fast for this wind speed, so it was slowed to ${Math.round((q.rpm * 0.25) / rim).toLocaleString('en')} rpm.`); k *= 0.25 / rim; }
+    const w: Vec3 = [0, 0, 0]; w[axis] = k; return [[m.slot.get(q.part)!, { w, c: lo.map((c, a) => (c + hi[a]!) / 2) as Vec3 }] as const]; }));
   const yaw = ((p.yaw ?? 0) * Math.PI) / 180, ax = -Math.sin(yaw), ay = Math.cos(yaw);
   const r = voxelize({
     positions: v, index: m.index, triPart: m.triPart, partNames: m.names, dims: t.dims, N, cell: h, seal: p.seal ?? 1,
     noSeal: p.noSeal && new Set([...p.noSeal].flatMap((i) => m.slot.get(i) ?? [])),
     refPoint: p.type === 'vehicle' ? [wheels.length ? front : rolls[0]?.center[0] ?? shift[0], t.dims[1] / 2, 0] : cells(m.size.map((c) => c / 2) as Vec3),
     // omega x r about the axle. The contact patch moves with the ground (+x), the top of the tyre against it.
-    wallVelocity: p.spinWheels && (wheels.length || rolls.length) ? (x, y, z, part, out) => {
-      const w = spin.get(part) ?? rolls.find((c) => Math.hypot(x + 0.5 - c.center[0], z + 0.5 - c.center[2]) < c.radius + 1 && Math.abs(y + 0.5 - c.center[1]) < c.width / 2 + 1); out.fill(0); if (!w) return;
+    wallVelocity: turning.size || (p.spinWheels && (wheels.length || rolls.length)) ? (x, y, z, part, out) => {
+      const t2 = turning.get(part); if (t2) { const v3 = cross(t2.w, [x + 0.5 - t2.c[0], y + 0.5 - t2.c[1], z + 0.5 - t2.c[2]]); out[0] = v3[0]; out[1] = v3[1]; out[2] = v3[2]; return; }
+      const w = !p.spinWheels ? undefined : spin.get(part) ?? rolls.find((c) => Math.hypot(x + 0.5 - c.center[0], z + 0.5 - c.center[2]) < c.radius + 1 && Math.abs(y + 0.5 - c.center[1]) < c.width / 2 + 1); out.fill(0); if (!w) return;
       const k = -U / w.radius, rx = x + 0.5 - w.center[0], ry = y + 0.5 - w.center[1], rz = z + 0.5 - w.center[2];
       out[0] = k * ay * rz; out[1] = -k * ax * rz; out[2] = k * (ax * ry - ay * rx);
     } : undefined,
@@ -162,6 +177,6 @@ export function voxelizeArranged(m: Arranged, p: Placement, N: number, U = 0.1):
   return { model: r.model, tunnel: t, sealed: r.sealed, wheels, warnings, shift };
 }
 
-export const place = (imported: ImportedModel, p: Placement, N: number, U = 0.1): Placed & Pick<Arranged, 'size' | 'frontal' | 'index'> => {
-  const a = arrange(imported, p); return { ...voxelizeArranged(a, p, N, U), size: a.size, frontal: a.frontal, index: a.index };
+export const place = (imported: ImportedModel, p: Placement, N: number, U = 0.1, V = 0): Placed & Pick<Arranged, 'size' | 'frontal' | 'index'> => {
+  const a = arrange(imported, p); return { ...voxelizeArranged(a, p, N, U, V), size: a.size, frontal: a.frontal, index: a.index };
 };

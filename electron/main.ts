@@ -1,11 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { cpus, totalmem } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, protocol, screen, session } from 'electron';
 import type { MacInfo } from './api';
 import { importFiles, readFiles } from './importer';
 import { buildMenu } from './menu';
+import { RunStore } from './runs';
 
 const dev = process.env.AEROLAB_DEV_URL;
 const reportOnly = process.argv.includes('--gpu-report');
@@ -104,10 +107,20 @@ void app.whenReady().then(() => {
       return r;
     } catch { return { ok: false, reason: 'damaged', message: 'This file could not be opened.', fix: 'Check that it still exists and that you are allowed to read it.' }; }
   });
+  const folders = new Map<string, string>(); // only folders the user chose in this session can be written to
+  ipcMain.handle('export:folder', async (_e, name: string) => {
+    const r = win && await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], message: 'Choose where to put the exported folder', buttonLabel: 'Export here' }); if (!r?.filePaths[0]) return null;
+    const base = join(r.filePaths[0], String(name).replace(/[/:\\]/g, '-').replace(/^\.+/, '') || 'AeroLab data'); let path = base; for (let i = 2; existsSync(path); i++) path = `${base} ${i}`; mkdirSync(path); const token = randomUUID(); folders.set(token, path); return { token, path };
+  });
+  ipcMain.handle('export:file', async (_e, token: string, name: string, data: Uint8Array) => { const dir = folders.get(token); if (!dir || !/^[A-Za-z0-9][A-Za-z0-9 _-]*\.[a-z0-9]{2,5}$/.test(name)) throw new Error('Not an export folder'); await writeFile(join(dir, name), data); });
+  ipcMain.handle('project:read', async (_e, p: string) => { try { return extname(p) === '.aerolab' && (await stat(p)).size < 2e9 ? await readFile(p) : null; } catch { return null; } });
   ipcMain.handle('save', async (_e, name: string, data: Uint8Array) => {
     const r = win && await dialog.showSaveDialog(win, { defaultPath: join(app.getPath('pictures'), name.replace(/[/:]/g, '-')) });
     if (!r?.filePath) return false; writeFileSync(r.filePath, data); return true;
   });
+  const store = new RunStore(join(app.getPath('userData'), 'Runs'));
+  const tidied = store.tidy().catch(() => undefined); ipcMain.handle('runs:list', async () => { await tidied; return store.list(); }); ipcMain.handle('runs:free', () => store.free()); ipcMain.handle('runs:files', (_e, id: string) => store.files(id));
+  ipcMain.handle('runs:write', (_e, id: string, name: string, data: Uint8Array) => store.write(id, name, data)); ipcMain.handle('runs:read', (_e, id: string, name: string) => store.read(id, name)); ipcMain.handle('runs:remove', (_e, id: string, prefix?: string) => store.remove(id, prefix));
   ipcMain.on('open-ready', () => { ready = true; if (queue.length) win?.webContents.send('open-paths', queue.splice(0)); });
   let awake = -1;
   ipcMain.on('running', (_e, onNow: boolean) => {

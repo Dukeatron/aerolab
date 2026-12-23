@@ -77,3 +77,33 @@ The slip term is now taken from the resting population (`g[0] -= add`), in the G
 **Trend check at Standard (`scripts/wing-check.ts`, T 12).** Box Cd 0.924 against Ahmed 0.527. Rear wing: drag +0.055 +/- 0.008 m2 and rear downforce +0.420 +/- 0.029 m2. Controls: against the same wing fitted flat, tilting for downforce adds 0.138 m2 and tilting for lift removes 0.094 m2.
 Most of the wing's effect (0.283 m2) comes from any plate standing above the tail. An earlier control, that a reversed wing must not raise downforce at all, failed (+0.189) and was replaced by the flat-wing baseline for that reason.
 **At Preview (N 64) the control fails**: the wing is one cell thick and tilting it for lift changes nothing.
+
+## Phase 5: recorded data and saved runs (2026-12-23)
+
+**Two independent drag measurements** (force on the surface, and momentum lost in the wake; gate: within 15%).
+
+| Shape | Grid | Surface Cd | Wake Cd | Gap |
+|---|---|---|---|---|
+| Fast sphere, Re 1e5 | Standard | 0.636 | 0.647 | 1.6% |
+| Sample car | N 64 | 0.680 | 0.694 | 2.1% |
+| Wing | N 64 | 1.092 | 1.141 | 4.5% |
+| Tower | N 64 | 1.218 | 1.230 | 0.9% |
+| Ball | N 64 | 0.659 | 0.670 | 1.7% |
+
+The wake balance includes the push of the road on the air. Without its unit conversion the car's gap was 29%. Agreement shows that the bookkeeping is right, not that the drag is.
+
+**Published shapes at Preview (N 64), in the app:** slow sphere 1.421 (+30%), fast sphere 0.656 (+31%), Ahmed body 0.656 (+128%).
+
+**The tunnel of the spec is short ahead of the object, and this raises drag.** Sphere, Re 100, N 24, published 1.09:
+
+| Tunnel | Cd |
+|---|---|
+| 1 S ahead (SPEC, used by the app) | 1.464 |
+| 4 S ahead | 1.205 |
+| 4 S ahead, 7 behind, 6 wide | 1.166 |
+| 4 S ahead, 7 behind, 8 wide | 1.156 |
+
+The spec tunnel is kept. A longer one needs several times the cells.
+
+Statistics on the GPU match the same sums on the processor to 4.2e-7. A Preview run saves about 603 MB in 210 files.
+Not yet exercised through the interface: split pieces, wheels in one mesh, per-part sealing, spinning parts, wind profile, grid check, Run both, battery and thermal handling.

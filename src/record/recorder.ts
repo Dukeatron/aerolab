@@ -1,6 +1,6 @@
 // Running statistics on the GPU (SPEC 7.6): the whole tunnel at half resolution, a box around the object at full
 // resolution, every boundary cell, pressure histories on the surface, and probes. Everything works on pairs of states.
-import { bufferOf, C } from '../solver/lattice';
+import { bufferOf, C, W } from '../solver/lattice';
 import type { LbmSolver } from '../solver/lbm';
 import { BSTRIDE, EMPTY, FSTRIDE } from '../solver/types';
 
@@ -22,12 +22,14 @@ export class Recorder {
   readonly half: Region; readonly near: Region;
   samples = 0; pairs = 0;
   readonly halfSums: GPUBuffer; readonly nearSums: GPUBuffer; private readonly surf: GPUBuffer[] = []; private readonly tapBuf: GPUBuffer; private readonly probeBuf: GPUBuffer; private readonly probeCells: GPUBuffer;
+  /** Push of the moving or fixed ground on the air, summed into one value per cell of the lowest layer. */
+  private readonly road: GPUBuffer; private readonly roadPipe: GPUComputePipeline | null = null; private readonly roadBinds: { bind: GPUBindGroup; groups: [number, number] }[] = [];
   readonly tapCells: Uint32Array; readonly probes: { cell: number; from: number; name: string }[] = [];
   private readonly sampleSteps: number[] = []; private readonly owned: GPUBuffer[] = [];
   private readonly volumePipe: GPUComputePipeline; private readonly volumeBinds: { bind: GPUBindGroup; groups: [number, number, number] }[] = [];
   private readonly surfPipe: GPUComputePipeline; private readonly surfBinds: { bind: GPUBindGroup; n: number }[] = [];
   private readonly probePipe: GPUComputePipeline; private readonly probeBinds: GPUBindGroup[] = []; private readonly maxSamples: number; private readonly maxPairs: number;
-  private readonly clocks: GPUBuffer; private readonly clockStride = 256;
+  private readonly params: GPUBuffer[] = []; private readonly clocks: GPUBuffer; private readonly clockStride = 256;
 
   constructor(readonly s: LbmSolver, readonly from: number, totalSteps: number) {
     const d = s.device, [NX, NY, NZ] = s.model.dims, N = s.model.N, T = s.f16 ? 'f16' : 'f32', k = s.f16 ? '*3.0517578125e-05' : '', U = s.settings.U;
@@ -67,9 +69,25 @@ ${read}
   acc[o] += v; acc[o+1u] += v*v; acc[o+2u] += vec4f(v.x*v.y, v.x*v.z, v.y*v.z, v.w*v.w*v.w);
 }`);
     for (const r of [this.half, this.near]) for (const b2 of s.slabs) {
-      const u = buf(64, GPUBufferUsage.UNIFORM | D); d.queue.writeBuffer(u, 0, new Uint32Array([b2.nx, NY, b2.n, b2.x0, b2.x0 + b2.ghostL, b2.x0 + b2.nx - b2.ghostR, r.step, 0, ...r.min, 0, ...r.size, 0]));
+      const u = buf(64, GPUBufferUsage.UNIFORM | D); this.params.push(u); d.queue.writeBuffer(u, 0, new Uint32Array([b2.nx, NY, b2.n, b2.x0, b2.x0 + b2.ghostL, b2.x0 + b2.nx - b2.ghostR, r.step, 0, ...r.min, 0, ...r.size, 0]));
       this.volumeBinds.push({ groups: [Math.ceil(r.size[0] / 32), Math.ceil(r.size[1] / 2), Math.ceil(r.size[2] / 2)], bind: d.createBindGroup({ layout: this.volumePipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: u } },
         ...[...b2.pop[0]!, ...b2.pop[1]!].map((buffer, i) => ({ binding: 1 + i, resource: { buffer } })), { binding: 7, resource: { buffer: b2.flags } }, { binding: 8, resource: { buffer: r === this.half ? this.halfSums : this.nearSums } }] }) });
+    }
+    this.road = buf(NX * NY * 4, S | R | D);
+    if (s.settings.ground !== 'none') {
+      const down = C.flatMap((c, i) => (c[2] === -1 && c[0] !== 0 ? [i] : [])), wall = s.settings.ground === 'moving' ? U : 0;
+      // Half-way bounce-back returns f - 6 w (c.u) for every population sent down, so the ground hands over 6 w u - 2 cx f along x.
+      const pipe = this.roadPipe = make(`struct P { nx: u32, ny: u32, n: u32, x0: u32, first: u32, last: u32, step: u32, pad: u32, lo: vec4u, size: vec4u };
+@group(0) @binding(0) var<uniform> p: P;
+${read.slice(0, read.indexOf('fn cell'))}
+${read.slice(read.indexOf('fn solid'))}
+@group(0) @binding(8) var<storage, read_write> acc: array<f32>;
+@compute @workgroup_size(64, 4) fn main(@builtin(global_invocation_id) id: vec3u) {
+  _ = s00[0]; _ = s10[0]; let x = id.x; let X = x+p.x0; if (x >= p.nx || id.y >= p.ny || X < p.first || X >= p.last || solid(x, id.y, 0u, p.nx, p.ny)) { return; } let k = id.y*p.nx+x; var f = 0.0;
+  ${down.map((i) => { const [q, sl] = bufferOf(i); return `f += ${6 * W[i]! * wall}-${2 * C[i]![0]!}.0*0.5*(f32(s0${q}[${sl}u*p.n+k])+f32(s1${q}[${sl}u*p.n+k]))${k};`; }).join('\n  ')}
+  acc[id.y*${NX}u+X] += f;
+}`);
+      this.volumeBinds.slice(0, s.slabs.length).forEach((_, i) => { const b2 = s.slabs[i]!; this.roadBinds.push({ groups: [Math.ceil(b2.nx / 64), Math.ceil(NY / 4)], bind: d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.params[i]! } }, ...[...b2.pop[0]!, ...b2.pop[1]!].map((buffer, q) => ({ binding: 1 + q, resource: { buffer } })), { binding: 7, resource: { buffer: b2.flags } }, { binding: 8, resource: { buffer: this.road } }] }) }); });
     }
     // Surface. A clock tells the shader which sample or pair it is on; slots are bound with an offset.
     const rows = Math.max(this.maxSamples, this.maxPairs), clock = new Uint32Array((rows * this.clockStride) / 4); for (let i = 0; i < rows; i++) clock[(i * this.clockStride) / 4] = i;
@@ -123,6 +141,7 @@ override x0: u32; override nx: u32; override first: u32; override last: u32;
     if (take) {
       p.setPipeline(this.volumePipe); for (const v of this.volumeBinds) { p.setBindGroup(0, v.bind); p.dispatchWorkgroups(...v.groups); }
       p.setPipeline(this.surfPipe); for (const v of this.surfBinds) { const g = Math.ceil(v.n / 64), rows = Math.ceil(g / 65535); p.setBindGroup(0, v.bind, [this.samples * this.clockStride]); p.dispatchWorkgroups(rows > 1 ? 65535 : g, rows); }
+      if (this.roadPipe) { p.setPipeline(this.roadPipe); for (const v of this.roadBinds) { p.setBindGroup(0, v.bind); p.dispatchWorkgroups(...v.groups); } }
       this.samples++; this.sampleSteps.push(step);
     }
     p.end();
@@ -136,6 +155,8 @@ override x0: u32; override nx: u32; override first: u32; override last: u32;
     const data = await this.read(which === 'half' ? this.halfSums : this.nearSums), k = 1 / Math.max(1, this.samples); for (let i = 0; i < data.length; i++) data[i]! *= k;
     return { region: this[which], samples: this.samples, data };
   }
+  /** Mean push of the ground on the air along x, for each column of cells across the tunnel. Lattice units. */
+  async ground(): Promise<Float32Array> { const [NX, NY] = this.s.model.dims, a = await this.read(this.road), o = new Float32Array(NX), k = 1 / Math.max(1, this.samples); for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) o[x]! += a[y * NX + x]! * k; return o; }
   async surface(): Promise<SurfaceStats> {
     const NX = this.s.model.dims[0], cells: number[] = [], part: number[] = [], normal: number[] = [], rows: Float32Array[] = [], k = 1 / Math.max(1, this.samples); let j = 0;
     for (const b of this.s.slabs) {
