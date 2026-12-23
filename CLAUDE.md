@@ -42,4 +42,4 @@ tests/        physics/ unit/ import/ ui/ fixtures/
 
 ## Known limits
 
-Read [docs/measurements.md](docs/measurements.md) before making any accuracy claim in the app: absolute drag does not converge with the grid and lift changes sign. Same-grid comparisons passed the trend check.
+Read [docs/measurements.md](docs/measurements.md) before making any accuracy claim in the app: absolute drag does not converge with the grid and lift changes sign. The box-against-Ahmed trend check passed, but **the rear-wing trend check fails its control** (a reversed wing also adds downforce), so comparison claims are not safe and phase 5 is blocked.

@@ -15,7 +15,7 @@ export function Results() {
   return <aside className={`panel results ${settled && !s.stale ? '' : 'grey'}`} aria-label="Results" data-testid="results">
     <h2>Results</h2>
     <button type="button" className={`badge ${s.stale ? 'old' : settled ? 'trend' : ''}`} data-testid="badge" aria-expanded={why} onClick={() => setWhy(!why)}>{state}</button>
-    {why && <p className="why">{s.stale ? 'A setting changed after this run. Run again to update it.' : settled ? 'The average is steady. Use it to compare designs run with the same settings, not as an exact value.' : 'The average is still moving, so do not rely on these numbers yet.'} {o.type === 'vehicle'
+    {why && <p className="why">{s.stale ? 'A setting changed after this run. Run again to update it.' : settled ? 'The average is steady, but steady is not the same as correct. Differences between designs are not proven yet, least of all for wings and other thin parts.' : 'The average is still moving, so do not rely on these numbers yet.'} {o.type === 'vehicle'
       ? `On the closest grid checked, the reference car reads ${ref.percent}% too high.` : 'No reference shape resembles this object, so its error is unknown.'} The ± covers unsteady air only, not grid error.</p>}
     <dl>
       <div className="lead"><dt>Drag</dt><dd><b data-testid="drag">{big(drag)}</b> N<small>{big(kgf(drag))} kg of push</small></dd></div>
@@ -28,7 +28,7 @@ export function Results() {
       <div><dt>Frontal area</dt><dd>{o.area.toPrecision(3)} m²</dd></div>
       <div><dt>Blockage</dt><dd>{(o.blockage * 100).toFixed(1)}%</dd></div>
     </dl>
-    <p className="note">Lift and downforce are rough: on the reference car they even change direction from one grid to another.</p>
+    <p className="note">Lift and downforce are rough: on the reference car they even change direction from one grid to another. In our check, a wing fitted backwards also seemed to add downforce, so do not judge wings with these numbers.</p>
     <p className="hint">Live mode, grid N {o.N}, run at {o.kmh} km/h, {o.wallModel ? 'turbulent' : 'smooth'} surface air, average of {o.cd.blocks} body lengths of flow.</p>
   </aside>;
 }

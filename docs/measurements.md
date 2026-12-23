@@ -35,3 +35,24 @@ Reproduce with `scripts/ahmed-fine.ts`, `scripts/ahmed-friction.ts` and `scripts
 - **Pocket cells.** The sample car with spinning wheels diverged by step 28 at N 64, with and without the wall model, and gentle starts did not help. One air cell between tyre, body and road had 17 of 18 directions blocked; moving walls pumped it empty. The voxelizer now makes one-cell dead ends (five of six faces closed) solid and counts them as sealed. The car then passes 1,000 steps at N 56, 64, 72, 80, 96, 112 and 128.
 - At N 48, below the coarsest preset, the same car still passes the 0.4 speed limit near step 680: the underbody gap is about two cells high.
 - Lift swings widely at the start of a run (standard deviation about 1 in the first body length at N 64) and falls to about 0.02 by the end. The first 4 S are not counted.
+
+## Trend check, second half: rear wing (2026-12-23). NOT PASSED
+
+Sample car at Standard, 120 km/h, a 0.40 x 1.5 m plate at 12 degrees. Force x area in m2; positive ClA is lift. The third and fourth columns are changes from the car with no wing in the same scheme.
+
+| Scheme | Wing | Drag CdA | Drag change | Rear downforce change |
+|---|---|---|---|---|
+| Reference wall model (T 12) | downforce 12 | 2.316 | +0.632 | -0.080 (wrong way) |
+| Leak closed on thin parts (T 12) | downforce 12 | 1.955 | +0.267 | +1.811 |
+| same (T 8, against the T 12 baseline) | flat | 1.877 | +0.19 | +1.38 |
+| same (T 8, against the T 12 baseline) | reversed, 12 for lift | 1.828 | +0.14 | +1.13 |
+| Leak closed everywhere (T 8) | downforce 12 | 1.293 | +0.023 (noise is 0.039) | +0.339 |
+| same | reversed | 1.278 | +0.008 | +0.166 |
+
+The second row passes the check as the spec words it, but the control shows why it must not count: a wing built to make lift also "adds" 1.13 m2 of rear downforce, nearly twice the wing's own area. `scripts/wing-check.ts` now includes the reversed wing. These runs used a thin limit of 8 cells; it is now 5.
+
+**Cause found, in the reference scheme itself.** At edges only some directions are blocked, so the wall model's slip term adds or removes air. A flat plate at 0 degrees, which must have no lift, gives Cl 1.50 (1.35 cells thick) and 0.87 (3.6 cells). Taking the average out of the slip term gives 0.02 and 0.01.
+
+**Why it is closed only on thin parts.** Closing it everywhere departs from `reference_lbm.c`: the fast sphere goes from 0.261 to 0.457 (the C code gives 0.245), outside the 5% gate. The reference shapes have no walls under 5 cells, so they are unaffected.
+
+**Closing it everywhere on the Ahmed body:** Cd 0.684, 0.686, 0.623, 0.601 and Cl +0.24, +0.17, +0.05, +0.11 at N 72, 96, 128, 160. Lift no longer changes sign and drag falls with the grid, but it is still about twice the published 0.2875. The leak is one cause of the bad convergence, not the only one.
