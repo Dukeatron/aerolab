@@ -208,7 +208,10 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) nw: v
   u /= 1.0+d;
   let ur = u-uw; let tv = ur-dot(ur, m)*m; let ut = length(tv);
   var shear = 0.0; var slip = 0.0;
-  if (P.wall != 0u && ut > 1e-6) {
+  // Inside corners (9 or more blocked directions) use plain bounce-back: a log-law layer has no meaning there, and the
+  // slip pushes air into the facing wall until the run diverges. No cell of any oracle shape exceeds 8, so this
+  // changes nothing the reference solver covers. See docs/measurements.md.
+  if (P.wall != 0u && ut > 1e-6 && countOneBits(mask) <= 8u) {
     let t = tv/ut;
     var us = 0.05*ut;
     for (var s = 0; s < 4; s++) { us = ut/(2.44*log(max(us*0.5/P.nu, 2.0))+5.2); }

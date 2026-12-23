@@ -18,3 +18,6 @@ Reproduce with `scripts/ahmed-fine.ts`, `scripts/ahmed-friction.ts` and `scripts
   lowers Cd only to 0.467.
 - At N 96, friction applied along the body's long edges is 4.6 times what the wall model asks for (about 0.016 of Cd). The main cause
   of the excess drag has not been found.
+- **One addition to the SPEC 5.1 scheme.** With the wall model on, a box car diverged by step 28 in an inside corner between body and
+  cabin (12 of 18 directions blocked). The wall model is now skipped in cells with 9 or more blocked directions. The sphere, Ahmed body
+  and box have at most 8 at every grid tried, so results against the C oracle are unchanged.
