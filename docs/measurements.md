@@ -121,3 +121,25 @@ Not yet exercised through the interface: split pieces, wheels in one mesh, per-p
 - No banned word on screen in any template, for four object types, five drag levels and four lift levels; none in either rehearsal.
 - Two car versions with the same settings: "about 20% less drag" for a lower roof. Runs with different settings are not offered for comparison.
 - A 40 s show films in 5 s at 1080p. Second display not tested: this Mac had one screen, so the presenter window opened on the same one.
+
+## Phase 8: Precision mode (2026-12-24, OpenFOAM v2612, Apple M5 Pro, 10 processes)
+
+Reference car (Ahmed body, 25° slant, fixed ground, Re 4.29e6), started from the app. Published Cd 0.2875; the gate is within 8%.
+
+| Grid | Surface cells per length | Cells | Cd | Error | Gate |
+|---|---|---|---|---|---|
+| Coarse | 64 | 0.10 million | 0.338 | +17.7% | Fails |
+| Normal | 128 | 0.44 million | 0.299 | +4.0% | **Passes** |
+| Fine | 256 | not known | not measured | | Not run to the end |
+
+- At Normal: Cl 0.354, y+ 71 on average, drag steady within 0.02% over the last 500 iterations, no grid faults. Two runs gave 0.2994 and 0.299.
+- **One grid passing is not proof of grid independence.** Cd fell by 0.039 from Coarse to Normal, and the next finer grid has not been finished: that run was cut off by a restart of the Mac. Part of the agreement at Normal may be luck.
+- A grid that has not passed on this Mac never gives the Checked badge. Coarse cannot.
+- Sample car at Normal: Cd 0.340, Cl 0.088, y+ 176, 0.39 million cells, 2 minutes. Its drag still wandered by 1.9% and 2.9% in two runs over the last 500 iterations (limit 1%), so it is marked Not settled, not Checked. The same car reads about 0.68 in Live mode at Preview.
+- Ball with holes at Coarse: wrapped in a closed skin, Cd 0.165, not settled. The flow behind a ball swings, which a steady method cannot follow.
+- Wall layers are only partly built at Coarse on the sample car (45% of the layer cells; y+ 350, outside 30 to 300).
+- Relaxation of 0.9 (tutorial setting) diverged within 21 iterations. With U 0.7, k and omega 0.5 all runs since have been stable.
+- Found while checking and fixed: wheel positions went to OpenFOAM in cells instead of metres (sample car Cl 1.28 before, 0.04 after; the reference car has no wheels). A unit test now holds this.
+- 42 of 126 quantities do not apply to a steady average. They say so instead of showing a value.
+- Not supported: wind profile near the ground, spinning parts other than wheels, wheels set by the axle sliders. The app says so.
+- Also found: the Vortices and Wake views slowed a live run to a tenth of its speed or less (0.5 to 0.9% of the run per second against 10%). During a run they now draw at up to 40 fps and half sharpness, which restores 9%. `tests/ui/speed.spec.ts` holds this.

@@ -17,7 +17,7 @@ export function surfaceField(id: string, r: RunData): Float32Array {
   const { data: d, cells, normal: n } = r.surface, m = r.meta, out = new Float32Array(cells.length), nu = (m.U * m.N) / m.Re, [X, Y] = m.dims, where = id === 'gradient' ? new Map(Array.from(cells, (k, c) => [k, c])) : null;
   for (let c = 0; c < cells.length; c++) { const o = 12 * c; switch (id) {
     case 'cp': out[c] = d[o]!; break; case 'cprms': out[c] = Math.sqrt(Math.max(0, d[o + 1]! - d[o]! ** 2)); break; case 'cpmin': out[c] = d[o + 2]!; break; case 'cpmax': out[c] = d[o + 3]!; break; case 'slip': out[c] = d[o + 11]! / m.U; break;
-    case 'cf': out[c] = d[o + 7]! / (0.5 * m.U ** 2); break; case 'yplus': out[c] = (0.5 * Math.sqrt(Math.max(0, d[o + 7]!))) / nu; break;
+    case 'cf': out[c] = d[o + 7]! / (0.5 * m.U ** 2); break; case 'yplus': out[c] = m.mode === 'precision' ? d[o + 11]! : (0.5 * Math.sqrt(Math.max(0, d[o + 7]!))) / nu; break;
     case 'reversed': { const f = shearForce(r, c), nx = n[3 * c]!; out[c] = Math.abs(nx) < 0.8 && f[0] < 0 ? 1 : 0; break; }
     case 'gradient': { let hi = -1, lo = -1; for (const s of [0, X, -X, X * Y, -X * Y]) { hi = hi < 0 ? where!.get(cells[c]! + 1 + s) ?? -1 : hi; lo = lo < 0 ? where!.get(cells[c]! - 1 + s) ?? -1 : lo; } const a = hi < 0 ? c : hi, b = lo < 0 ? c : lo; out[c] = a === b ? 0 : (d[12 * a]! - d[12 * b]!) / (((cells[a]! % X) - (cells[b]! % X)) * m.cell); break; }
     default: throw new Error(`Unknown surface field ${id}`); } } return out;

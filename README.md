@@ -13,4 +13,8 @@ The app is signed only for local use, not with a paid Apple Developer ID. A Mac 
 
 ## What the numbers mean
 
-Live results are marked **Trend only**. Use them to compare designs run with the same settings at Standard or finer, not as exact values. Drag on the reference car reads well above the published value (about 80% at Standard), and comes down steadily with a finer grid. The measurements are in [docs/measurements.md](docs/measurements.md).
+Live results are marked **Trend only**. Use them to compare designs run with the same settings at Standard or finer, not as exact values. Drag on the reference car reads well above the published value (about 80% at Standard), and comes down steadily with a finer grid. 
+
+**Precision mode** gives drag closer to the real value. It uses [OpenFOAM](https://www.openfoam.com), which AeroLab finds but never installs; the Setup panel shows the command. On the reference car it reads 4% high at the Normal grid and 18% high at Coarse. A result is marked **Checked** only when its grid is sound, its drag is steady, and the reference car has passed on your Mac at the same grid.
+
+The measurements are in [docs/measurements.md](docs/measurements.md).

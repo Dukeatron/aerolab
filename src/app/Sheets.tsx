@@ -30,7 +30,7 @@ export function Runs() {
   </Sheet>;
 }
 export function Validation() {
-  const { checks, checking, phase, info } = useApp(), [preset, setPreset] = useState<Preset>('Standard'), busy = !!checking || ['running', 'paused', 'preparing', 'opening'].includes(phase), grids = [...new Set(checks.map((c) => c.N))].sort((a, b) => a - b);
+  const { checks, checking, phase, info, precise } = useApp(), [preset, setPreset] = useState<Preset>('Standard'), busy = !!checking || !!precise || ['running', 'paused', 'preparing', 'opening'].includes(phase), grids = [...new Set(checks.map((c) => c.N))].sort((a, b) => a - b);
   return <Sheet title="Accuracy on this Mac">
     <p>These three shapes have published drag. Running them here shows how far AeroLab is off on each grid.</p>
     <div className="buttons"><select aria-label="Grid to check" value={preset} onChange={(e) => setPreset(e.target.value as Preset)}>{Object.keys(PRESETS).map((p) => <option key={p}>{p}</option>)}</select><button type="button" className="primary" disabled={busy} data-testid="validate" onClick={() => { set({ sheet: '' }); void validate(preset).then(() => set({ sheet: 'validation' })); }}>Run the check</button></div>

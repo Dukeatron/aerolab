@@ -7,6 +7,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, protocol, screen, session } from 'electron';
 import type { MacInfo } from './api';
 import { importFiles, readFiles } from './importer';
+import { type Ask, Precision } from './precision';
 import { buildMenu } from './menu';
 import { RunStore } from './runs';
 
@@ -107,6 +108,8 @@ void app.whenReady().then(() => {
       return r;
     } catch { return { ok: false, reason: 'damaged', message: 'This file could not be opened.', fix: 'Check that it still exists and that you are allowed to read it.' }; }
   });
+  const precise = new Precision(); app.on('will-quit', () => precise.stop());
+  ipcMain.handle('precision:find', () => precise.find()); ipcMain.handle('precision:start', (_e, a: Ask, gate: boolean) => precise.start(a, !!gate, (p) => win?.webContents.send('precision', p))); ipcMain.on('precision:stop', () => precise.stop());
   ipcMain.handle('fullscreen', (_e, on: boolean) => { if (win && win.isFullScreen() !== !!on) win.setFullScreen(!!on); });
   ipcMain.on('presenter', (_e, on: boolean) => {
     if (!on || !win) { notes?.close(); return; } if (notes) { notes.focus(); return; }

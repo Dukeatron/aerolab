@@ -1,4 +1,5 @@
 // The list of everything a run contains (SPEC 7). Each entry knows its unit, meaning, formula and how far to trust it.
+import { recorded } from './run';
 import type { ObjectType } from '../import/understand';
 import { type Class, cores, field, FIELDS } from './fields';
 import { axles, byRegion, centreOfPressure, coastDown, coef, column, inObjectAxes, meanParts, meanTotals, secondOpinion, sections, stats, terminalSpeed, timeS, topSpeed, wakePlanes } from './forces';
@@ -41,7 +42,9 @@ const num = (value: number, error?: number): Value => (Number.isFinite(value) ? 
 const none = (why: string): Value => ({ kind: 'none', why });
 const lines = (xLabel: string, ...l: Line[]): Value => ({ kind: 'lines', xLabel, lines: l });
 const thin = (x: ArrayLike<number>, y: ArrayLike<number>, most = 2000): { x: number[]; y: number[] } => { const k = Math.max(1, Math.ceil(x.length / most)), a: number[] = [], b: number[] = []; for (let i = 0; i + k <= x.length; i += k) { let s = 0; for (let j = 0; j < k; j++) s += y[i + j]!; a.push(x[i]!); b.push(s / k); } return { x: a, y: b }; };
-const E = (group: Group, id: string, name: string, unit: string, cls: Class, formula: string, plain: string, value: Entry['value'], types?: ObjectType[]): Entry => ({ id, group, name, unit, cls, formula, plain, value, types });
+/** What a steady average cannot tell. Shown as missing rather than as a number made from iterations. */
+const UNSTEADY = /-(min|max|rms|sd|peak|spectrum|time)$|^(tap-frequency)$/;
+const E = (group: Group, id: string, name: string, unit: string, cls: Class, formula: string, plain: string, value: Entry['value'], types?: ObjectType[]): Entry => ({ id, group, name, unit, cls, formula, plain, types, value: (x) => (x.r.meta.mode === 'precision' ? (group === 'Time' || UNSTEADY.test(id) || !recorded(x.r.meta, id.replace(/^(surface|air)-/, '')) ? none('Precision mode gives the steady average only. Use a Live run for anything over time.') : id.startsWith('wake-') && id !== 'wake-size' && id !== 'wake-survey' && id !== 'wake-recovery' && x.r.meta.ground !== 'none' ? none('Precision mode does not record the push of the air on the ground, which this needs.') : value(x)) : value(x)) });
 const AX = ['Drag', 'Side force', 'Lift'] as const, KEY = ['drag', 'side', 'lift'] as const, SYM = ['Cd', 'Cs', 'Cl'] as const, MOM = ['Roll moment', 'Pitch moment', 'Yaw moment'] as const;
 
 const forces: Entry[] = AX.flatMap((n, a) => { const k = KEY[a]!, c = SYM[a]!, low = n.toLowerCase(); return [

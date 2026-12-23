@@ -177,6 +177,11 @@ export function voxelizeArranged(m: Arranged, p: Placement, N: number, U = 0.1, 
   return { model: r.model, tunnel: t, sealed: r.sealed, wheels, warnings, shift };
 }
 
+/** The object alone as solid cells, N along its longest side, with a little air around it. No tunnel, so fine grids stay small. */
+export function solidArranged(m: Arranged, p: Placement, N: number): { flags: Uint8Array; dims: Vec3; cell: number; shift: Vec3 } {
+  const cell = Math.max(...m.size) / N, shift: Vec3 = [8, 8, 8], dims = m.size.map((s) => Math.ceil(s / cell) + 16) as Vec3;
+  const r = voxelize({ positions: m.positions.map((c, i) => c / cell + shift[i % 3]!), index: m.index, triPart: m.triPart, partNames: m.names, dims, N, cell, seal: p.seal ?? 1, noSeal: p.noSeal && new Set([...p.noSeal].flatMap((i) => m.slot.get(i) ?? [])), refPoint: [0, 0, 0] }); return { flags: r.model.flags, dims, cell, shift };
+}
 export const place = (imported: ImportedModel, p: Placement, N: number, U = 0.1, V = 0): Placed & Pick<Arranged, 'size' | 'frontal' | 'index'> => {
   const a = arrange(imported, p); return { ...voxelizeArranged(a, p, N, U, V), size: a.size, frontal: a.frontal, index: a.index };
 };

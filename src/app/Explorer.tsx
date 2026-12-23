@@ -1,4 +1,5 @@
 // The Data Explorer (SPEC 7.6): every quantity of a run, with its meaning, formula, class and picture.
+import { classIn } from '../analysis/run';
 import { useEffect, useMemo, useState } from 'react';
 import type { RunMeta } from '../analysis/run';
 import { calculate } from '../analysis/calculator';
@@ -40,7 +41,7 @@ function Show({ e, v, dark, settled }: { e: Entry; v: Value; dark: boolean; sett
 function Detail({ e, x }: { e: Entry; x: Context }) {
   const { look, report } = useApp(), v = useMemo(() => valueOf(e, x), [e, x]), t = asTable(v, e.unit), inReport = report.includes(e.id);
   return <article data-testid="detail"><h3>{e.name}</h3><p>{e.plain}</p><Show key={e.id} e={e} v={v} dark={look.dark} settled={x.s.dt * startOf(x.r.meta)} />
-    <dl className="about"><div><dt>Unit</dt><dd>{e.unit || 'None'}</dd></div><div><dt>Formula</dt><dd><code>{e.formula}</code></dd></div><div><dt>Class</dt><dd>{e.cls}. {CLASS[e.cls]}</dd></div><div><dt>Trust</dt><dd>{badge()}</dd></div></dl>
+    <dl className="about"><div><dt>Unit</dt><dd>{e.unit || 'None'}</dd></div><div><dt>Formula</dt><dd><code>{e.formula}</code></dd></div><div><dt>Class</dt><dd>{classIn(x.r.meta, e.id, e.cls)}. {CLASS[classIn(x.r.meta, e.id, e.cls)]}</dd></div><div><dt>Trust</dt><dd>{badge()}</dd></div></dl>
     <div className="buttons"><button type="button" aria-pressed={inReport} onClick={() => set({ report: inReport ? report.filter((q) => q !== e.id) : [...report, e.id] })}>{inReport ? 'Remove from report' : 'Add to report'}</button>{t && <button type="button" onClick={() => saveCsv(e.id, t.head, t.rows, [`${e.name}. ${e.plain} Class: ${e.cls}.`, ...provenance(x.r.meta, badge())])}>Save as CSV</button>}</div></article>;
 }
 const brief = (e: Entry, x: Context): string => { const v = valueOf(e, x); return v.kind === 'number' ? `${short(v.value)} ${e.unit}` : v.kind === 'none' ? 'Not available' : v.kind === 'field' ? '3D' : v.kind === 'table' ? 'Table' : 'Chart'; };

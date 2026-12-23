@@ -62,6 +62,8 @@ export function wakePlanes(r: RunData): WakePlane[] {
 }
 /** The two opinions side by side. The wake value is the average over planes from 0.5 to 1.2 lengths behind. */
 export function secondOpinion(r: RunData): { surface: number; wake: number; difference: number } {
+  // Precision runs do not record friction on the ground, so this balance would be wrong there.
+  if (r.meta.mode === 'precision' && r.meta.ground !== 'none') return { surface: NaN, wake: NaN, difference: NaN };
   const p = wakePlanes(r), S = Math.max(...r.meta.size), end = r.meta.size[0], q = p.filter((w) => w.x > end + 0.5 * S && w.x < end + 1.2 * S), use = q.length ? q : p, wake = use.reduce((a, w) => a + w.cd, 0) / Math.max(1, use.length), surface = coef(r.meta, meanTotals(r)[0]!);
   return { surface, wake, difference: Math.abs(wake / surface - 1) };
 }

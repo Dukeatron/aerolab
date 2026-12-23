@@ -44,4 +44,6 @@ tests/        physics/ unit/ import/ ui/ fixtures/
 
 Read [docs/measurements.md](docs/measurements.md) before making any accuracy claim in the app. Absolute drag reads far too high (Ahmed Cd 0.53 at Standard against 0.29) but falls steadily with the grid. Same-grid comparisons passed both halves of the trend check at Standard. At Preview the rear-wing control fails, so small add-on parts must not be judged there.
 
+Precision mode (OpenFOAM): the reference car passes the gate at Normal (Cd 0.299, +4.0%), fails at Coarse (+17.7%), and Fine has not been run to the end, so do not claim grid independence. Raise `RECIPE` in `src/app/precise.ts` whenever `precision/case.ts` changes the mesh or solver settings.
+
 The wall model differs from SPEC section 5 and Appendix A in one line, agreed with the user on 2026-12-23: its slip is taken from the resting population so that edges conserve mass.

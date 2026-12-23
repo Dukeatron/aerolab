@@ -1,4 +1,5 @@
 // "Export all data": every quantity, the raw fields, a dictionary, and a script that opens them (SPEC 7.8).
+import { classIn, recorded } from '../analysis/run';
 import { tableFromArrays, tableToIPC } from 'apache-arrow';
 import { CATALOGUE, Context, entriesFor, fieldScale, findings, airField } from '../analysis/catalogue';
 import { FIELDS } from '../analysis/fields';
@@ -21,15 +22,15 @@ export function onMesh(x: Context, f: Float32Array, mesh: Float32Array): Float32
 export function* everything(x: Context, badge: Badge, mesh: MeshIn): Generator<[string, Uint8Array]> {
   const r = x.r, m = r.meta, notes = provenance(m, badge), used = entriesFor(m.type), dictionary: Record<string, unknown>[] = [], numbers: (string | number)[][] = [];
   for (const e of used) {
-    const v = e.value(x), row: Record<string, unknown> = { id: e.id, name: e.name, group: e.group, unit: e.unit, class: e.cls, definition: e.plain, formula: e.formula };
+    const v = e.value(x), row: Record<string, unknown> = { id: e.id, name: e.name, group: e.group, unit: e.unit, class: classIn(r.meta, e.id, e.cls), definition: e.plain, formula: e.formula };
     if (v.kind === 'none') row.missing = v.why; else if (v.kind === 'field') row.file = v.where === 'air' ? `air_${v.id}.npy` : `surface.csv, column ${v.id}`; else if (v.kind === 'number') { row.file = 'numbers.csv'; row.value = v.value; if (v.error !== undefined) row.plus_minus = v.error; numbers.push([e.id, e.name, v.value, v.error ?? '', e.unit, e.cls, badge]); }
-    else { const t = asTable(v, e.unit)!; row.file = `${e.id}.csv`; yield [`${e.id}.csv`, csv(t.head, t.rows, [`${e.name}. ${e.plain} Class: ${e.cls}.`, ...notes])]; } dictionary.push(row);
+    else { const t = asTable(v, e.unit)!; row.file = `${e.id}.csv`; yield [`${e.id}.csv`, csv(t.head, t.rows, [`${e.name}. ${e.plain} Class: ${classIn(r.meta, e.id, e.cls)}.`, ...notes])]; } dictionary.push(row);
   }
   yield ['numbers.csv', csv(['id', 'name', 'value', 'plus_minus', 'unit', 'class', 'trust'], numbers, notes)];
-  const s = r.surface, defs = SURFACES.map((d) => ({ d, v: surfaceField(d.id, r) })), k = (u: string) => fieldScale(u, x);
+  const s = r.surface, defs = SURFACES.filter((d) => recorded(r.meta, d.id)).map((d) => ({ d, v: surfaceField(d.id, r) })), k = (u: string) => fieldScale(u, x);
   yield ['surface.csv', csv(['x_m', 'y_m', 'z_m', 'part', ...defs.map(({ d }) => d.id), 'fx_N', 'fy_N', 'fz_N'], Array.from(s.cells, (c, i) => [...metresOf(m, c), s.part[i]!, ...defs.map(({ d, v }) => v[i]! * k(d.unit)), ...[4, 5, 6].map((q) => s.data[12 * i + q]! * x.s.F)]), notes)];
   const [X, Y, Z] = r.half.region.size;
-  for (const f of FIELDS) { const v = airField(x, f.id), u = k(f.unit), o = new Float32Array(v.length); for (let i = 0; i < v.length; i++) o[i] = v[i]! * u; yield [`air_${f.id}.npy`, npy(o, [Z, Y, X])]; }
+  for (const f of FIELDS) { if (!recorded(r.meta, f.id)) continue; const v = airField(x, f.id), u = k(f.unit), o = new Float32Array(v.length); for (let i = 0; i < v.length; i++) o[i] = v[i]! * u; yield [`air_${f.id}.npy`, npy(o, [Z, Y, X])]; }
   yield ['raw_half.npy', npy(r.half.data, [Z, Y, X, 12])]; if (r.near) { const q = r.near.region.size; yield ['raw_near_object.npy', npy(r.near.data, [q[2], q[1], q[0], 12])]; }
   const P = r.history.partCount; yield ['history_total.npy', npy(r.history.total, [r.history.steps.length, 9])]; yield ['history_parts.npy', npy(r.history.parts, [r.history.steps.length, P, 9])]; yield ['taps.npy', npy(r.taps.data, [r.taps.count, r.taps.width])]; if (r.probes.count) yield ['probes.npy', npy(r.probes.data, [r.probes.count, r.probes.width / 4, 4])];
   yield ['history.arrow', tableToIPC(tableFromArrays({ time_s: Float64Array.from(r.history.steps, (q) => q * x.s.dt), ...Object.fromEntries(['drag_N', 'side_N', 'lift_N'].map((n, a) => [n, Float64Array.from(column(r.history.total, 9, a), (v) => v * x.s.F)])), ...Object.fromEntries(['roll_Nm', 'pitch_Nm', 'yaw_Nm'].map((n, a) => [n, Float64Array.from(column(r.history.total, 9, 3 + a), (v) => v * x.s.F * x.s.h)])) }), 'file')];

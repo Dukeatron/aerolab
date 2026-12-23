@@ -32,7 +32,7 @@ const CHECK_EVERY = 200;           // steps between stability checks
 
 let source: { model: ImportedModel; name: string; paths: string[] } | null = null;
 let view: View | null = null, solver: LbmSolver | null = null, rec: Recorder | null = null, field: FlowSource | null = null, latest: RunData | null = null, token = 0, dirty = false, sliceMs = 12, heat = 1;
-export const history = { t: [] as number[], cd: [] as number[], cl: [] as number[], cs: [] as number[] };
+export const history = { /** Iteration of each point, for Precision runs only. */ it: [] as number[], t: [] as number[], cd: [] as number[], cl: [] as number[], cs: [] as number[] };
 const fail = (message: string, fix = ''): void => set({ error: { message, fix } });
 
 export async function boot(): Promise<void> {
@@ -47,20 +47,21 @@ export async function boot(): Promise<void> {
 
 /** Starts drawing into a canvas. Returns a function that stops. */
 export function attach(canvas: HTMLCanvasElement): () => void {
-  let live = true, last = performance.now(), slow = 0, n = 0, since = last;
+  let live = true, last = performance.now(), slow = 0, n = 0, since = last, drawn = 0, sharp = 1;
   void getDevice().then((d) => {
     if (!live) return; view = new View(d, canvas); if (shape) view.setShape(shape.positions, shape.index, shape.size, true); showWheels(); showFlow();
     const tick = (): void => {
       if (!live || !view) return;
-      const now = performance.now(), dt = now - last; last = now; n++;
+      const now = performance.now(), dt = now - last; last = now; // Cloud views cost the chip far more than the others, so during a run they get a smaller share and the solver keeps its speed.
+      const solving = get().phase === 'running', cloud = solving && ['vortices', 'wake', 'iso'].includes(get().look.view);
       if (now - since > 1000) {
         const fps = (n * 1000) / (now - since); n = 0; since = now; set({ fps });
         // Give up some sharpness before giving up smoothness.
-        slow = fps < 33 && get().phase === 'running' ? slow + 1 : 0; if (slow >= 2 && view.quality > 0.5) { view.quality -= 0.25; slow = 0; }
-        if (get().phase !== 'running' && view.quality < 1) view.quality = 1;
+        slow = fps < (cloud ? 25 : 33) && solving ? slow + 1 : 0; if (slow >= 2 && sharp > 0.5) { sharp -= 0.25; slow = 0; }
+        if (!solving) sharp = 1;
       }
       canvas.parentElement?.style.setProperty('--wind', `${view.camera.windAngle()}deg`);
-      if (dt < 1000 && !get().show) { view.draw(get().look, dirty); dirty = false; }
+      if (dt < 1000 && !get().show && (!cloud || now - drawn > 24)) { view.quality = cloud ? 0.5 : sharp; view.draw(get().look, dirty); dirty = false; drawn = now; n++; }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -140,7 +141,7 @@ export const reynolds = (kmh = get().kmh): number => ((kmh / 3.6) * Math.max(...
 function judge(): void {
   const s = get(), o = s.outcome; if (!o) return; const Re = reynolds();
   const sameAir = Re === o.Re || (Re >= 1e4 && o.Re >= 1e4 && (Re >= 3e5) === (o.Re >= 3e5) && wallModelFor(s.airflow, Re) === o.wallModel);
-  set({ stale: !field || !sameAir || gridOf(s.preset) !== o.N || s.wind !== o.wind });
+  set({ stale: !field || !sameAir || (!o.precision && gridOf(s.preset) !== o.N) || s.wind !== o.wind });
 }
 export const tunnelFor = (N: number): Tunnel => { const s = get(); return tunnel(s.size, s.frontal, N, s.placement?.ground ?? 'none', s.placement?.clearance ?? 0); };
 export const fits = (N: number): boolean => { const s = get(), t = tunnelFor(N); return t.bytes <= MEMORY_SHARE * (s.info?.totalMemory ?? 8 * 2 ** 30) && t.cells * 14 <= (s.gpu?.maxBinding ?? Infinity) * 64; };
@@ -152,7 +153,7 @@ let wake: (() => void) | null = null, partial: (() => void) | null = null;
 export function stop(): void { set({ checking: '' }); const p = get().phase; if (p !== 'running' && p !== 'paused' && p !== 'preparing') return; token++; wake?.(); partial?.(); partial = null; window.aero.running(false); window.aero.progress(-1); set({ phase: get().outcome ? 'finished' : 'ready', busy: '' }); }
 
 export async function run(sure = false): Promise<void> {
-  const s = get(); if (!s.placement || !['ready', 'finished', 'failed'].includes(s.phase)) return;
+  const s = get(); if (s.precise || !s.placement || !['ready', 'finished', 'failed'].includes(s.phase)) return; if (s.mode === 'precision' && !s.checking) { await (await import('./precise')).runPrecise(sure); return; }
   let N = gridOf(s.preset); if (!fits(N)) { N = Math.min(N, maximumN(tunnelFor, s.info?.totalMemory ?? 8 * 2 ** 30)); if (N < PRESETS.Preview) { fail('There is not enough memory for even the Preview grid.', 'Close other apps, or test a smaller part of the model.'); return; } }
   if (!sure && !s.checking && s.info && secondsFor(N) > 600 && (await window.aero.info()).onBattery) { set({ askBattery: true }); return; }
   clearTimeout(pending); const me = ++token, id = newId(), air = airFrom(s.air), done = (): void => { window.aero.running(false); window.aero.progress(-1); };
@@ -193,7 +194,7 @@ export async function run(sure = false): Promise<void> {
 }
 async function publishData(meta: RunMeta, q: LbmSolver, r: Recorder, log: HistoryLog): Promise<void> { const t = token, d = await collect(meta, q, r, log); if (t !== token) return; latest = d; set({ data: get().data + 1 }); }
 /** A small picture for the list of saved runs. */
-async function thumbnail(): Promise<Uint8Array | null> {
+export async function thumbnail(): Promise<Uint8Array | null> {
   if (!view) return null; view.draw(get().look, false); const c = view.canvas, k = Math.min(1, 480 / c.width), o = new OffscreenCanvas(Math.max(1, Math.round(c.width * k)), Math.max(1, Math.round(c.height * k))); o.getContext('2d')!.drawImage(c, 0, 0, o.width, o.height); return new Uint8Array(await (await o.convertToBlob()).arrayBuffer());
 }
 
@@ -237,10 +238,10 @@ async function loop(me: number, q: LbmSolver, f: FlowField, r: Recorder, log: Hi
 export const openRun = (id: string): Promise<void> => opening(get().runs.find((r) => r.id === id)?.meta.name ?? 'run', async () => {
   const r = await read(id), m = r.meta, model = await readModel(m.modelHash); set({ sheet: '', same: null });
   await adopt(model, m.name, [], !!m.placement.split); const back = m.placement, d = await getDevice(), area = m.user.area ?? m.frontal, a = area / m.cell ** 2;
-  set({ placement: { ...back, hidden: new Set(back.hidden), noSeal: new Set(back.noSeal) }, kmh: m.kmh, preset: m.preset as Preset, airflow: m.airflow, user: m.user, wind: m.wind, name: m.name }); await rearrange(true);
-  const { steps, total } = r.history; for (const k of Object.values(history)) k.length = 0; steps.forEach((s, i) => { history.t.push((s * m.U) / m.N); history.cd.push(coefficient(total[9 * i]!, m.U, a)); history.cs.push(coefficient(total[9 * i + 1]!, m.U, a)); history.cl.push(coefficient(total[9 * i + 2]!, m.U, a)); });
+  set({ placement: { ...back, hidden: new Set(back.hidden), noSeal: new Set(back.noSeal) }, kmh: m.kmh, ...(m.mode === 'live' ? { preset: m.preset as Preset } : { fine: (m.precision?.fine ?? 128) as 128 }), mode: m.mode, airflow: m.airflow, user: m.user, wind: m.wind, name: m.name }); await rearrange(true);
+  const { steps, total } = r.history; for (const k of Object.values(history)) k.length = 0; steps.forEach((s, i) => { if (m.mode === 'precision') history.it.push(i + 1); history.t.push((s * m.U) / m.N); history.cd.push(coefficient(total[9 * i]!, m.U, a)); history.cs.push(coefficient(total[9 * i + 1]!, m.U, a)); history.cl.push(coefficient(total[9 * i + 2]!, m.U, a)); });
   field = new StoredFlow(d, r.half, r.solid, m.dims); where = { cell: m.cell, shift: m.shift, dims: m.dims, ground: m.ground }; latest = r; showFlow(); const h = history, i = h.t.length - 1;
-  set({ runId: id, data: get().data + 1, progress: 1, warnings: [], outcome: { kmh: m.kmh, Re: m.Re, N: m.N, airflow: m.airflow, wallModel: m.wallModel, area, blockage: m.blockage, type: m.type, wind: m.wind, cd: estimate(h.t, h.cd), cl: estimate(h.t, h.cl, 0.01), cs: estimate(h.t, h.cs, 0.01), now: { cd: h.cd[i]!, cl: h.cl[i]!, cs: h.cs[i]! } }, look: { ...get().look, average: true } });
+  set({ runId: id, data: get().data + 1, progress: 1, warnings: [], outcome: { kmh: m.kmh, Re: m.Re, N: m.N, airflow: m.airflow, wallModel: m.wallModel, area, blockage: m.blockage, type: m.type, wind: m.wind, ...(m.precision ? { precision: { ...m.precision, passed: m.check === 'passed', solver: m.solver } } : {}), cd: estimate(h.t, h.cd), cl: estimate(h.t, h.cl, 0.01), cs: estimate(h.t, h.cs, 0.01), now: { cd: h.cd[i]!, cl: h.cl[i]!, cs: h.cs[i]! } }, look: { ...get().look, average: true } });
   after = 'finished';
 });
 let after: 'ready' | 'finished' = 'ready';

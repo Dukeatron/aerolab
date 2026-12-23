@@ -22,7 +22,7 @@ export class HistoryLog {
 
 export interface About { id: string; name: string; preset: string; airflow: SurfaceAirflow; kmh: number; density: number; viscosity: number; modelHash: string; level: RunMeta['level']; attempt: string; wind: number; check: string; user: RunMeta['user'] }
 export const NO_USER: RunMeta['user'] = { mass: 0, power: 0, crr: 0.012, frequency: 0, area: null, length: null };
-export function describe(a: About, q: LbmSolver, g: Placed, p: Placement, shape: Pick<Arranged, 'size' | 'frontal'>): RunMeta {
+export function describe(a: About, q: Pick<LbmSolver, 'model' | 'steps'> & { settings: Pick<LbmSolver['settings'], 'Re' | 'U' | 'wallModel'> }, g: Placed, p: Placement, shape: Pick<Arranged, 'size' | 'frontal'>): RunMeta {
   const names = q.model.partNames.length > HISTORY_PARTS ? [...q.model.partNames.slice(0, HISTORY_PARTS - 1), 'All smaller parts'] : q.model.partNames;
   return { id: a.id, name: a.name, created: new Date().toISOString(), status: 'partial', solver: SOLVER_VERSION, mode: 'live', type: p.type, kmh: a.kmh, Re: q.settings.Re, N: q.model.N, U: q.settings.U, preset: a.preset, ground: p.ground, airflow: a.airflow, wallModel: q.settings.wallModel,
     dims: q.model.dims, cell: q.model.cell, shift: g.shift, size: shape.size, frontal: shape.frontal, blockage: g.tunnel.blockage, density: a.density, viscosity: a.viscosity, refPoint: q.model.refPoint, partNames: names,

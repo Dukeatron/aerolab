@@ -12,6 +12,7 @@ import { Runs, Same, Validation } from './Sheets';
 import { attach, boot, frameObject, look, onThermal, openDialog, openPaths, openSample, probeAt, run, screenshot, stop, togglePause } from './engine';
 import { configure } from './engine';
 import { Graph } from './Graph';
+import { Working } from './PrecisionPanel';
 import { Results } from './Results';
 import { short } from './Plot';
 import { type SampleName, SAMPLES } from './samples';
@@ -28,7 +29,7 @@ function ViewBar() {
   const { look: l, outcome, adding } = useApp(), averaged = !!outcome?.cd.blocks;
   return <div className="viewbar" role="toolbar" aria-label="View">
     <div className="seg" role="group" aria-label="View">{VIEWS.map(([v, n], i) => <button type="button" key={v} aria-pressed={l.view === v} title={`Key ${i + 1}`} onClick={() => look({ view: v })}>{n}</button>)}</div>
-    <div className="seg" role="group" aria-label="Time">{[false, true].map((v) => <button type="button" key={String(v)} aria-pressed={l.average === v} disabled={v && !averaged} title={v && !averaged ? 'Available once the flow has settled' : ''} onClick={() => look({ average: v })}>{v ? 'Average' : 'Live'}</button>)}</div>
+    {!outcome?.precision && <div className="seg" role="group" aria-label="Time">{[false, true].map((v) => <button type="button" key={String(v)} aria-pressed={l.average === v} disabled={v && !averaged} title={v && !averaged ? 'Available once the flow has settled' : ''} onClick={() => look({ average: v })}>{v ? 'Average' : 'Live'}</button>)}</div>}
     {(l.view === 'slice' || l.view === 'surface') && <select aria-label="Colour by" value={usesCustom(l) ? 'own' : l.scale} onChange={(e) => (e.target.value === 'own' ? undefined : look({ scale: e.target.value as 'speed', custom: null }))}><option value="speed">{l.view === 'surface' ? 'Air speed near the surface' : 'Speed'}</option><option value="pressure">Pressure</option>{usesCustom(l) && <option value="own">{l.custom!.name}</option>}</select>}
     {l.view === 'slice' && <>
       <select aria-label="Slice direction" value={l.axis} onChange={(e) => look({ axis: Number(e.target.value) as 0, at: 0.5 })}><option value={1}>Side</option><option value={2}>Top</option><option value={0}>Across</option></select>
@@ -80,7 +81,7 @@ export function App() {
   const drop = (e: React.DragEvent): void => { e.preventDefault(); setOver(false); const p = [...e.dataTransfer.files].map((f) => window.aero.pathOf(f)).filter(Boolean); if (p.length) void openPaths(p); };
   return <div className={`app ${over ? 'over' : ''}`} data-phase={s.phase} data-fps={s.fps.toFixed(0)} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={(e) => { if (!e.relatedTarget) setOver(false); }} onDrop={drop}>
     <header className="top"><strong>AeroLab</strong>{s.name && <span>{s.name}</span>}<div className="spacer" /><button type="button" onClick={() => set({ sheet: s.sheet === 'runs' ? '' : 'runs' })}>Saved runs</button><button type="button" onClick={() => set({ sheet: 'compare', compare: s.compare.length ? s.compare : s.runId ? [s.runId] : [] })}>Compare</button><button type="button" onClick={() => set({ sheet: 'export' })}>Export</button><button type="button" onClick={() => set({ sheet: 'present' })}>Present</button><button type="button" onClick={() => void openDialog()}>Open…</button></header>
-    <div className="work">{s.phase !== 'empty' && <Setup />}<Viewport />{s.phase !== 'empty' && <Results />}</div>
+    <div className="work">{s.phase !== 'empty' && <Setup />}<Viewport />{s.phase !== 'empty' && (s.precise ? <Working /> : <Results />)}</div>
     <Bottom />
     {s.notice && <div className="toast" role="status">{s.notice}<button type="button" onClick={() => set({ notice: '' })}>OK</button></div>}
     {s.error && <div className="toast bad" role="alert" data-testid="error"><div><b>{s.error.message}</b><p>{s.error.fix}</p></div><button type="button" onClick={() => set({ error: null })}>OK</button></div>}

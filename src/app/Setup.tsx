@@ -9,7 +9,9 @@ import type { Level } from '../analysis/run';
 import { runBoth } from './checks';
 import { bytes } from './Sheets';
 import { runBytes } from './storage';
-import { useApp } from './store';
+import { Choice } from './PrecisionPanel';
+import { findFoam } from './precise';
+import { set, useApp } from './store';
 
 const clock = (s: number): string => (s < 90 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
 export const metres = (m: number): string => (m < 0.01 ? `${(m * 1000).toFixed(1)} mm` : m < 1 ? `${(m * 100).toFixed(1)} cm` : `${m.toFixed(2)} m`);
@@ -25,7 +27,7 @@ const Row = ({ label, id, children }: { label: string; id: string; children: Rea
 
 export function Setup() {
   const s = useApp(), p = s.placement; if (!p || !s.understanding) return null;
-  const busy = ['running', 'paused', 'preparing', 'opening'].includes(s.phase), flying = p.type === 'flying', L = Math.max(...s.size), mach = s.kmh / 3.6 / 340.3;
+  const busy = !!s.precise || ['running', 'paused', 'preparing', 'opening'].includes(s.phase), flying = p.type === 'flying', L = Math.max(...s.size), mach = s.kmh / 3.6 / 340.3;
   const presets = [...(Object.keys(PRESETS) as Preset[]), 'Maximum' as const], N = gridOf(s.preset), ok = fits(N), t = tunnelFor(N);
   const type = (v: ObjectType): void => { place({ type: v, ground: v === 'vehicle' ? 'moving' : v === 'standing' ? 'fixed' : 'none', spinWheels: v === 'vehicle' }); setSpeed(SPEED[v]); };
   const toggle = (key: 'hidden' | 'noSeal', i: number): void => { const n = new Set(p[key] ?? []); if (!n.delete(i)) n.add(i); if (key === 'hidden' && n.size === s.parts.length) return; place({ [key]: n }); };
@@ -33,10 +35,12 @@ export function Setup() {
     <h2>Setup</h2>
     <fieldset disabled={busy}>
       <Row label="Speed" id="speed"><Num id="speed" value={s.kmh} min={1} max={2000} unit="km/h" onChange={setSpeed} /></Row>
+      <Row label="Method" id="mode"><select id="mode" value={s.mode} onChange={(e) => { set({ mode: e.target.value as 'live' }); if (e.target.value === 'precision' && !s.foam) void findFoam(); }}><option value="live">Live</option><option value="precision">Precision</option></select></Row>
+      {s.mode === 'precision' ? <Choice /> : <>
       <Row label="Grid" id="grid"><select id="grid" value={s.preset} onChange={(e) => configure({ preset: e.target.value as Preset })}>{presets.map((q) => <option key={q} value={q} disabled={q !== 'Maximum' && !fits(PRESETS[q as keyof typeof PRESETS])}>{q}</option>)}</select></Row>
       <p className="hint" data-testid="estimate">{(t.cells / 1e6).toFixed(1)} million cells, {(t.bytes / 2 ** 30).toFixed(1)} GB{s.mlups ? `, about ${clock(secondsFor(N))}` : ', measuring this Mac…'}{ok ? '' : '. Too large, so the biggest grid that fits is used.'}</p>
       <Row label="Record" id="record"><select id="record" value={s.level} onChange={(e) => configure({ level: e.target.value as Level })}><option>Everything</option><option>Standard</option><option>Light</option></select></Row>
-      <p className="hint">Saves about {bytes(runBytes(s.level, t.cells, s.free))}.</p>
+      <p className="hint">Saves about {bytes(runBytes(s.level, t.cells, s.free))}.</p></>}
       <Row label={flying ? 'Angle of attack' : 'Wind angle'} id="angle"><Num id="angle" value={flying ? p.pitch ?? 0 : p.yaw ?? 0} min={-180} max={180} unit="°" digits={1} step={0.5} onChange={(v) => place(flying ? { pitch: v } : { yaw: v })} /></Row>
       <Row label="Object" id="type"><select id="type" value={p.type} onChange={(e) => type(e.target.value as ObjectType)}>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Row>
       <Row label="Ground" id="ground"><select id="ground" value={p.ground} onChange={(e) => place({ ground: e.target.value as Ground })}><option value="moving">Moving road</option><option value="fixed">Fixed</option><option value="none">None</option></select></Row>
@@ -74,7 +78,7 @@ export function Setup() {
     {sensitiveToSurface(reynolds()) && <div className="note">At this size and speed, results are sensitive to surface finish. <button type="button" className="link" disabled={busy || !!s.checking} onClick={() => void runBoth()}>Run both</button> smooth and turbulent surface air to see the range.</div>}
     {[...s.notes, ...s.warnings].map((w) => <p className="note" key={w}>{w}</p>)}
     <div className="go">{['running', 'paused', 'preparing'].includes(s.phase) ? <button type="button" onClick={stop}>Stop</button>
-      : <button type="button" className="primary" data-testid="run" disabled={s.phase === 'opening' || !s.mlups} onClick={() => void run()}>Run</button>}</div>
+      : <button type="button" className="primary" data-testid="run" disabled={s.phase === 'opening' || !s.mlups || !!s.precise || (s.mode === 'precision' && !s.foam?.version)} onClick={() => void run()}>Run</button>}</div>
   </aside>;
 }
 export { clock };
