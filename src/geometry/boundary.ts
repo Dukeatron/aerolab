@@ -1,5 +1,5 @@
 import { C, Q } from '../solver/lattice';
-import { BSTRIDE, EMPTY, GROUP, THIN } from '../solver/types';
+import { BSTRIDE, EMPTY, GROUP } from '../solver/types';
 
 export interface BoundarySource {
   /** Distance in (0,1] from cell (x,y,z) to the surface, travelling against direction i. */
@@ -11,17 +11,6 @@ export interface BoundarySource {
 
 /** Half-open cell ranges holding every solid cell and at least one cell of air around it. */
 export interface Range { min: [number, number, number]; max: [number, number, number] }
-
-/** Whether the solid behind this air cell, followed against the surface normal, ends within THIN cells. */
-export function isThin(flags: Uint8Array, dims: readonly [number, number, number], x: number, y: number, z: number, n: ArrayLike<number>): boolean {
-  const [NX, NY, NZ] = dims; let run = 0;
-  for (let s = 0.5; s < THIN + 3; s += 0.25) {
-    const X = Math.floor(x + 0.5 - n[0]! * s), Y = Math.floor(y + 0.5 - n[1]! * s), Z = Math.floor(z + 0.5 - n[2]! * s);
-    if (X < 0 || X >= NX || Y < 0 || Y >= NY || Z < 0 || Z >= NZ) return false;
-    if (flags[(Z * NY + Y) * NX + X] === 1) run += 0.25; else if (run > 0) return run < THIN;
-  }
-  return false;
-}
 
 /**
  * Finds air cells with a solid neighbour, marks them 2 in `flags`, and returns their records
@@ -71,7 +60,6 @@ export function buildBoundary(
       u32[o + 1] = mask;
       src.normal(x, y, z, v);
       f32.set(v, o + 3);
-      u32[o + 18] = isThin(flags, dims, x, y, z, v) ? 1 : 0;
       for (let i = 1; i < Q; i++) {
         if (!(mask & (1 << i))) continue;
         const q = Math.min(1, Math.max(1 / 65535, src.q(x, y, z, i)));

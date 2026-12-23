@@ -1,6 +1,8 @@
 // AeroLab reference solver. CPU, D3Q19, float32. Build: cc -O3 -march=native -ffast-math -fno-finite-math-only reference_lbm.c -o ref -lm
 // (add -fopenmp where available). Usage: ./ref sphere|ahmed N U Re T [les wall]   e.g. ./ref ahmed 48 0.1 4.29e6 7
 // les = turbulence model 0/1, wall = turbulent wall model 0/1. Default: 1 1 for ahmed, 0 0 for sphere.
+// Differs from SPEC Appendix A in one place (agreed 2026-12-23): the wall model's slip is taken from the resting population (g[0]-=add),
+// because at edges it otherwise creates or removes air. See docs/measurements.md.
 // Lattice units: dx = dt = 1. N = cells across the reference length. T = run length in N/U time units.
 #include <math.h>
 #include <stdio.h>
@@ -56,7 +58,7 @@ static void cell(const float*src,float*dst,long n,int x,int y,int z,float tau0,d
         Ft+=(p[o]+g[bl[j]]-2*W[o]*d)*ct;S+=W[o]*ct*ct;}
       if(S>1e-6f){float Uw=(Ft-(1+d)*us*us)/(6*(1+d)*S);Uw=fminf(fmaxf(Uw,0),ut); // slip speed that yields the wanted shear
         for(int j=0;j<nb;j++){int o=opp(bl[j]);float ct=C[o][0]*t[0]+C[o][1]*t[1]+C[o][2]*t[2],add=-6*W[o]*(1+d)*ct*Uw;
-          g[bl[j]]+=add;for(int a=0;a<3;a++)F[a]+=add*C[o][a];}}}}
+          g[bl[j]]+=add;g[0]-=add;for(int a=0;a<3;a++)F[a]+=add*C[o][a];}}}}
   moments(g,&d,u);                                                                // 4. collide
   float e[Q],P[6]={0};for(int i=0;i<Q;i++){e[i]=feq(i,d,u);float q=g[i]-e[i];const int*c=C[i];
     P[0]+=c[0]*c[0]*q;P[1]+=c[1]*c[1]*q;P[2]+=c[2]*c[2]*q;P[3]+=c[0]*c[1]*q;P[4]+=c[0]*c[2]*q;P[5]+=c[1]*c[2]*q;}

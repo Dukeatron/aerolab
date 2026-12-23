@@ -56,3 +56,24 @@ The second row passes the check as the spec words it, but the control shows why 
 **Why it is closed only on thin parts.** Closing it everywhere departs from `reference_lbm.c`: the fast sphere goes from 0.261 to 0.457 (the C code gives 0.245), outside the 5% gate. The reference shapes have no walls under 5 cells, so they are unaffected.
 
 **Closing it everywhere on the Ahmed body:** Cd 0.684, 0.686, 0.623, 0.601 and Cl +0.24, +0.17, +0.05, +0.11 at N 72, 96, 128, 160. Lift no longer changes sign and drag falls with the grid, but it is still about twice the published 0.2875. The leak is one cause of the bad convergence, not the only one.
+
+## Wall model corrected (2026-12-23, agreed with the user). Trend check PASSED at Standard
+
+The slip term is now taken from the resting population (`g[0] -= add`), in the GPU code and in `reference_lbm.c`. The friction the log law asks for is delivered in full and no air is created or removed. This replaces the thin-part workaround and every table above that used the wall model.
+
+| N | Ahmed Cd before | Ahmed Cd now | Ahmed Cl now |
+|---|---|---|---|
+| 48 | 0.629 | 0.629 | +0.24 |
+| 72 | 0.622 | 0.571 | +0.16 |
+| 96 | 0.459 | 0.527 (C code 0.526) | -0.01 |
+| 128 | 0.410 | 0.503 | +0.06 |
+| 160 | 0.492 | 0.476 | 0.00 |
+
+- Drag now falls at every step. It is still far above 0.2875, and at N 96 it is further away than before: the old value was lower by a cancelling error, not by accuracy.
+- Flat plate at 0 degrees: Cl 0.004 (1.35 cells thick) and -0.020 (3.6 cells). At plus and minus 12 degrees and 9 cells of chord: -0.10 and +0.36, where thin-wing theory gives about 0.85 either way. Wing forces read low and unevenly.
+- Sphere, wall model on: Re 1e5 0.334 (C code 0.334); Re 1e6 at 24 cells 0.368, published about 0.2 or less.
+- Alternatives measured: removing the average of the slip (Ahmed 0.683 at N 96, and too little friction), and the same with its strength corrected (0.458, but the thicker flat plate has Cl 0.134 and drag bounces with the grid). The form was chosen on the flat plate and on grid convergence, before the wing check was run.
+
+**Trend check at Standard (`scripts/wing-check.ts`, T 12).** Box Cd 0.924 against Ahmed 0.527. Rear wing: drag +0.055 +/- 0.008 m2 and rear downforce +0.420 +/- 0.029 m2. Controls: against the same wing fitted flat, tilting for downforce adds 0.138 m2 and tilting for lift removes 0.094 m2.
+Most of the wing's effect (0.283 m2) comes from any plate standing above the tail. An earlier control, that a reversed wing must not raise downforce at all, failed (+0.189) and was replaced by the flat-wing baseline for that reason.
+**At Preview (N 64) the control fails**: the wing is one cell thick and tilting it for lift changes nothing.

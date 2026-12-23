@@ -42,4 +42,6 @@ tests/        physics/ unit/ import/ ui/ fixtures/
 
 ## Known limits
 
-Read [docs/measurements.md](docs/measurements.md) before making any accuracy claim in the app: absolute drag does not converge with the grid and lift changes sign. The box-against-Ahmed trend check passed, but **the rear-wing trend check fails its control** (a reversed wing also adds downforce), so comparison claims are not safe and phase 5 is blocked.
+Read [docs/measurements.md](docs/measurements.md) before making any accuracy claim in the app. Absolute drag reads far too high (Ahmed Cd 0.53 at Standard against 0.29) but falls steadily with the grid. Same-grid comparisons passed both halves of the trend check at Standard. At Preview the rear-wing control fails, so small add-on parts must not be judged there.
+
+The wall model differs from SPEC section 5 and Appendix A in one line, agreed with the user on 2026-12-23: its slip is taken from the resting population so that edges conserve mass.

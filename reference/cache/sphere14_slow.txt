@@ -6,6 +6,3 @@
   t=5.0 Cd=1.1619
   t=6.0 Cd=1.1700
 sphere N=14 U=0.05 cells=1.19M blockage=0.022 Cd=1.1744 Cs=0.0000 Cl=0.0000
-real 507.95
-user 409.12
-sys 9.38

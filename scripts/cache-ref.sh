@@ -13,4 +13,6 @@ export OMP_NUM_THREADS=5
 ./seeded ahmed 48 0.1 4.29e6 7 1 1 1e-5 > cache/ahmed48_seeded.txt &
 ./seeded sphere 14 0.1 1e5 14 1 1 1e-5 > cache/sphere14_wall_seeded.txt &
 wait
+export OMP_NUM_THREADS=12
+./seeded ahmed 96 0.1 4.29e6 6 1 1 1e-5 > cache/ahmed96_seeded.txt
 tail -n 1 cache/*.txt

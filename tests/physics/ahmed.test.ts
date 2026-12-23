@@ -25,10 +25,10 @@ describe('Ahmed body', () => {
     report('Ahmed N 48 f16, long average', r, `| side force ${((Math.abs(r.Cs) / r.Cd) * 100).toFixed(2)}% of drag`);
     expect(Math.abs(r.Cs)).toBeLessThan(0.02 * r.Cd);
   });
-  it('N 96 in the prototype tunnel gives Cd 0.44 to 0.50', async () => {
-    const r = await runCase(ahmed(96), s, 6);
-    report('Ahmed N 96', r);
-    expect(r.Cd).toBeGreaterThan(0.44); expect(r.Cd).toBeLessThan(0.5);
+  it('N 96 in the prototype tunnel matches the seeded C oracle', async () => {
+    const ref = cached('ahmed96_seeded'), r = await runCase(ahmed(96), s, 6, 1e-5);
+    report('Ahmed N 96', r, `| seeded C code Cd ${ref.Cd} (${((r.Cd / ref.Cd - 1) * 100).toFixed(2)}%)`);
+    expect(Math.abs(r.Cd / ref.Cd - 1)).toBeLessThan(0.03);
   });
   it('auto surface airflow picks off for the fast sphere and on for the Ahmed body', () => {
     expect(wallModelFor('auto', 1e5)).toBe(false);

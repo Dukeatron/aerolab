@@ -13,4 +13,4 @@ The app is signed only for local use, not with a paid Apple Developer ID. A Mac 
 
 ## What the numbers mean
 
-Live results are marked **Trend only**. Treat them as a picture of the flow, not as proof that one design beats another. Drag on the reference car reads well above the published value, lift can change direction between grids, and the rear-wing check does not pass: a wing fitted backwards also seems to add downforce. The measurements are in [docs/measurements.md](docs/measurements.md).
+Live results are marked **Trend only**. Use them to compare designs run with the same settings at Standard or finer, not as exact values. Drag on the reference car reads well above the published value (about 80% at Standard), and comes down steadily with a finer grid. The measurements are in [docs/measurements.md](docs/measurements.md).

@@ -1,12 +1,7 @@
 import { BoxGeometry } from 'three';
 import { expect, it } from 'vitest';
-import { ahmed, sphere } from '../../src/geometry/analytic';
 import { voxelize } from '../../src/geometry/voxelize';
-import { BSTRIDE, EMPTY, type VoxelModel } from '../../src/solver/types';
 import { runCase } from './gpu';
-
-const thin = (m: VoxelModel): number => { let n = 0; for (let o = 0; o < m.boundary.length; o += BSTRIDE) if (m.boundary[o] !== EMPTY && m.boundary[o + 18]) n++; return n; };
-it('leaves the oracle shapes on the reference wall model', () => { expect([sphere(10), sphere(14), ahmed(24), ahmed(32), ahmed(48), ahmed(96)].map(thin)).toEqual([0, 0, 0, 0, 0, 0]); });
 
 /** A plate off centre in its cells, so nothing cancels by luck. Trailing edge up by `deg`. */
 async function plate(deg: number, chord: number): Promise<{ Cd: number; Cl: number }> {
