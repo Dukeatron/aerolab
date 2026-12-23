@@ -26,3 +26,12 @@ Reproduce with `scripts/ahmed-fine.ts`, `scripts/ahmed-friction.ts` and `scripts
   reach at most 0.062, so they are unaffected.
 - **Gentle start.** Some shapes, such as an open shell, pass 0.4 lattice speed for a few steps when the flow starts (0.43 at step 60, 0.17 once
   settled). The first retry leaves the wall model off for the first body length, which is never averaged. The second also sets tau0 to 0.502.
+
+## Phase 4: working screen (2026-12-23, Apple M5 Pro)
+
+- One click from a dropped file to moving air for a wing, tower, ball, unnamed shape and car.
+- 120 fps in the Air and Slice views while solving at Standard; slowest 1% of frames 9 ms.
+- Sample car at Standard, 120 km/h: Cd 0.788 ± 0.010, Cl 0.514 ± 0.022, 12 S in about 65 s. The packaged and development apps give the same numbers. The ± covers unsteady air only.
+- **Pocket cells.** The sample car with spinning wheels diverged by step 28 at N 64, with and without the wall model, and gentle starts did not help. One air cell between tyre, body and road had 17 of 18 directions blocked; moving walls pumped it empty. The voxelizer now makes one-cell dead ends (five of six faces closed) solid and counts them as sealed. The car then passes 1,000 steps at N 56, 64, 72, 80, 96, 112 and 128.
+- At N 48, below the coarsest preset, the same car still passes the 0.4 speed limit near step 680: the underbody gap is about two cells high.
+- Lift swings widely at the start of a run (standard deviation about 1 in the first body length at N 64) and falls to about 0.02 by the end. The first 4 S are not counted.

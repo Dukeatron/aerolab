@@ -81,11 +81,29 @@ export function voxelize(o: VoxelInput): VoxelResult {
   }
   for (let a = 0; a < 3; a++) { lo[a] = Math.max(0, Math.floor(Math.min(lo[a]!, dims[a]!)) - pad); hi[a] = Math.max(lo[a]! + 1, Math.min(dims[a]!, Math.ceil(Math.max(hi[a]!, 0)) + pad)); }
   const L = lo.map((v, a) => hi[a]! - v) as [number, number, number], local = solidCells(positions, index, triPart, L, lo, seal, o.noSeal);
-  const flags = new Uint8Array(dims[0] * dims[1] * dims[2]), sealed = new Uint32Array(local.sealed.length); let count = 0;
+  const flags = new Uint8Array(dims[0] * dims[1] * dims[2]); let count = 0;
   const global = (k: number): number => (((Math.floor(k / (L[0] * L[1])) + lo[2]) * dims[1]) + (Math.floor(k / L[0]) % L[1]) + lo[1]) * dims[0] + (k % L[0]) + lo[0];
   for (let k = 0; k < local.solid.length; k++) if (local.solid[k]) { flags[global(k)] = 1; count++; }
-  local.sealed.forEach((k, i) => { sealed[i] = global(k); });
+  const pockets = fillPockets(flags, dims, { min: lo, max: hi }), sealed = Uint32Array.from([...local.sealed.map(global), ...pockets]); count += pockets.length;
   return { sealed, solidCells: count, model: finish(o, flags, { min: lo, max: hi }) };
+}
+
+/**
+ * Makes dead-end pockets one cell wide solid: air cells with at least five of six faces closed, the ground included.
+ * No air can pass through them on this grid, and moving walls (a tyre meeting the road) would pump one empty until the run fails.
+ */
+function fillPockets(flags: Uint8Array, dims: [number, number, number], r: Range): number[] {
+  const [NX, NY, NZ] = dims, P = NX * NY, filled: number[] = [], todo: number[] = [];
+  const look = (k: number): void => {
+    if (flags[k]) return; const x = k % NX, y = Math.floor(k / NX) % NY, z = Math.floor(k / P); let shut = 0;
+    if (x > 0 && flags[k - 1]) shut++; if (x < NX - 1 && flags[k + 1]) shut++;
+    if (y > 0 && flags[k - NX]) shut++; if (y < NY - 1 && flags[k + NX]) shut++;
+    if (z === 0 || flags[k - P]) shut++; if (z < NZ - 1 && flags[k + P]) shut++;
+    if (shut >= 5) { flags[k] = 1; filled.push(k); todo.push(k); }
+  };
+  for (let z = r.min[2]; z < r.max[2]; z++) for (let y = r.min[1]; y < r.max[1]; y++) for (let x = r.min[0]; x < r.max[0]; x++) look((z * NY + y) * NX + x);
+  for (let k = todo.pop(); k !== undefined; k = todo.pop()) for (const m of [k - 1, k + 1, k - NX, k + NX, k - P, k + P]) if (m >= 0 && m < flags.length) look(m);
+  return filled;
 }
 
 function solidCells(positions: Float32Array, index: Uint32Array, triPart: ArrayLike<number>, dims: [number, number, number], lo: [number, number, number], seal: number, noSeal?: ReadonlySet<number>): { solid: Uint8Array; sealed: number[] } {

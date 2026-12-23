@@ -60,3 +60,14 @@ describe('voxelizer', () => {
     expect(voxelize({ ...open(2), seal: 1 }).sealed.length).toBeGreaterThan(0);
   });
 });
+
+describe('pockets', () => {
+  it('fills a one-cell dead end but keeps a through-hole open', async () => {
+    const { voxelize } = await import('../../src/geometry/voxelize'), { BoxGeometry } = await import('three');
+    // Two blocks and a lid leave a one-cell shaft at (10, 10); the open version has no floor or lid.
+    const solid = (boxes: number[][]) => { const p: number[] = []; for (const [x0, y0, z0, x1, y1, z1] of boxes as [number, number, number, number, number, number][]) p.push(...new BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).toNonIndexed().getAttribute('position').array); const positions = Float32Array.from(p), n = p.length / 9; return voxelize({ positions, index: Uint32Array.from({ length: n * 3 }, (_, i) => i), triPart: new Uint16Array(n), partNames: ['a'], dims: [24, 20, 20], N: 8, cell: 1, seal: 0 }); };
+    const ring = [[6, 6, 6, 10, 14, 14], [11, 6, 6, 15, 14, 14], [10, 6, 6, 11, 10, 14], [10, 11, 6, 11, 14, 14]], at = (z: number) => (z * 20 + 10) * 24 + 10;
+    const open = solid(ring), shut = solid([...ring, [6, 6, 4, 15, 14, 6]]);
+    expect(open.model.flags[at(10)]).toBe(2); expect(shut.model.flags[at(10)]).toBe(1); for (let z = 6; z < 14; z++) expect(shut.model.flags[at(z)]).toBe(1); expect([...shut.sealed]).toEqual([at(13)]); // the flood fill already closed the rest
+  });
+});

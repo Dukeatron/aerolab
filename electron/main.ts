@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
-import { app, BrowserWindow, ipcMain, nativeTheme, net, powerMonitor, protocol, screen, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, protocol, screen, session } from 'electron';
 import type { MacInfo } from './api';
 import { importFiles, readFiles } from './importer';
 import { buildMenu } from './menu';
@@ -45,7 +45,8 @@ function createWindow(): void {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   const save = () => { if (win && !win.isFullScreen()) writeFileSync(statePath(), JSON.stringify(win.getNormalBounds())); };
   win.on('close', save);
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { win = null; ready = false; });
+  win.webContents.on('did-start-loading', () => { ready = false; });
   void win.loadURL(dev ?? 'app://aerolab/index.html');
 }
 
@@ -53,8 +54,16 @@ function macInfo(): MacInfo {
   let chip = cpus()[0]?.model ?? 'Unknown';
   try { chip = execFileSync('/usr/sbin/sysctl', ['-n', 'machdep.cpu.brand_string'], { encoding: 'utf8' }).trim(); } catch { /* keep the generic name */ }
   return { chip, totalMemory: totalmem(), cpus: cpus().length, macos: process.getSystemVersion(), onBattery: powerMonitor.isOnBatteryPower(),
-    electron: process.versions.electron, appVersion: app.getVersion(), dataDir: app.getPath('userData') };
+    electron: process.versions.electron, appVersion: app.getVersion(), dataDir: app.getPath('userData'), reportOnly };
 }
+
+// Files opened from the Dock, Finder or Open Recent. Kept until the window can take them.
+const queue: string[] = [];
+let ready = false;
+function openPath(p: string): void {
+  if (win && ready) win.webContents.send('open-paths', [p]); else { queue.push(p); if (app.isReady() && !win) createWindow(); }
+}
+app.on('open-file', (e, p) => { e.preventDefault(); openPath(p); });
 
 if (!reportOnly && checkAt < 0 && !process.env.AEROLAB_DATA && !app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
@@ -87,6 +96,26 @@ void app.whenReady().then(() => {
     done({ cancel: !local });
   });
   ipcMain.handle('info', macInfo);
+  ipcMain.handle('choose', async () => win ? (await dialog.showOpenDialog(win, { properties: ['openFile', 'openDirectory', 'multiSelections'], message: 'Choose a 3D model, a ZIP file or a folder' })).filePaths : []);
+  ipcMain.handle('import', async (_e, paths: string[], o: { deflection?: number; time?: number }) => {
+    try {
+      const files = (await Promise.all(paths.map(readFiles))).flat(), r = await importFiles({ files, ...o });
+      if (r.ok) app.addRecentDocument(paths[0]!);
+      return r;
+    } catch { return { ok: false, reason: 'damaged', message: 'This file could not be opened.', fix: 'Check that it still exists and that you are allowed to read it.' }; }
+  });
+  ipcMain.handle('save', async (_e, name: string, data: Uint8Array) => {
+    const r = win && await dialog.showSaveDialog(win, { defaultPath: join(app.getPath('pictures'), name.replace(/[/:]/g, '-')) });
+    if (!r?.filePath) return false; writeFileSync(r.filePath, data); return true;
+  });
+  ipcMain.on('open-ready', () => { ready = true; if (queue.length) win?.webContents.send('open-paths', queue.splice(0)); });
+  let awake = -1;
+  ipcMain.on('running', (_e, onNow: boolean) => {
+    if (onNow && awake < 0) awake = powerSaveBlocker.start('prevent-app-suspension');
+    else if (!onNow && awake >= 0) { powerSaveBlocker.stop(awake); awake = -1; }
+  });
+  ipcMain.on('progress', (_e, v: number) => win?.setProgressBar(v));
+  ipcMain.on('notify', (_e, title: string, body: string) => { if (win && !win.isFocused() && Notification.isSupported()) new Notification({ title, body }).show(); });
   ipcMain.on('gpu-report', (_e, r: Record<string, unknown>) => {
     writeFileSync(join(app.getPath('userData'), 'gpu-report.json'), JSON.stringify(r, null, 2));
     if (reportOnly) { console.log('GPU ' + JSON.stringify(r)); app.quit(); }

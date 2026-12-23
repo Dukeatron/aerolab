@@ -21,13 +21,25 @@ export interface Placement {
   wheels: readonly number[];
   spinWheels?: boolean;
   seal?: number;
+  /** Wheels that are one piece with the body: cylinders given in metres from the nose, mirrored left and right. */
+  axles?: { front: number; rear: number; radius: number; width: number };
+  /** Parts whose gaps stay open. */
+  noSeal?: ReadonlySet<number>;
+}
+/** The model turned and scaled, in metres, with its lowest corner at the origin. */
+export interface Arranged {
+  positions: Float32Array; index: Uint32Array; triPart: Uint16Array; names: string[];
+  /** Imported part index to voxel part index. */
+  slot: Map<number, number>;
+  boxes: { part: number; min: Vec3; max: Vec3 }[];
+  size: Vec3;
+  /** Projected area along the flow, square metres. */
+  frontal: number; warnings: string[];
 }
 export interface Placed {
-  model: VoxelModel; tunnel: Tunnel; sealed: Uint32Array; wheels: Wheel[];
-  /** Metres. */
-  size: Vec3; frontal: number; warnings: string[];
-  /** Triangles in cells, for display. */
-  positions: Float32Array; index: Uint32Array; triPart: Uint16Array;
+  model: VoxelModel; tunnel: Tunnel; sealed: Uint32Array; wheels: Wheel[]; warnings: string[];
+  /** cell = metres / tunnel.cell + shift */
+  shift: Vec3;
 }
 export const defaults = (u: Understanding): Placement => ({
   type: u.type, unit: u.unit, up: u.up, forward: u.forward, hidden: new Set(u.hidden.map((h) => h.part)), wheels: u.wheels,
@@ -88,47 +100,68 @@ function thinShare(m: VoxelModel): number[] {
   return Array.from(all, (a, i) => (a ? thin[i]! / a : 0));
 }
 
-export function place(imported: ImportedModel, p: Placement, N: number, U = 0.1): Placed {
+export function arrange(imported: ImportedModel, p: Placement): Arranged {
   const shown = imported.parts.map((part, i) => ({ part: part.points ? solidify(part) : part, i })).filter(({ i }) => !p.hidden.has(i));
   const M = rotation(p), warnings: string[] = [], corners = shown.reduce((a, s) => a + s.part.positions.length, 0);
   if (imported.parts.some((q) => q.points)) warnings.push('This file has points but no faces, so an approximate surface is used.');
   const v = new Float32Array(corners), idx = new Uint32Array(shown.reduce((a, s) => a + (s.part.index?.length ?? Math.floor(s.part.positions.length / 9) * 3), 0)), tri = new Uint16Array(idx.length / 3);
   // Past 1,024 parts, the smallest share one entry.
-  const rank = [...shown.keys()].sort((a, b) => shown[b]!.part.positions.length - shown[a]!.part.positions.length), slot = new Map(rank.map((s, r) => [s, Math.min(r, 1023)]));
+  const rank = [...shown.keys()].sort((a, b) => shown[b]!.part.positions.length - shown[a]!.part.positions.length), slotOf = new Map(rank.map((s, r) => [s, Math.min(r, 1023)]));
   const names = rank.slice(0, 1024).map((s) => shown[s]!.part.name); if (rank.length > 1024) names[1023] = 'Small parts';
-  const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity], boxes = shown.map(() => ({ min: [Infinity, Infinity, Infinity] as Vec3, max: [-Infinity, -Infinity, -Infinity] as Vec3 }));
+  const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  const boxes = shown.map(({ i }) => ({ part: i, min: [Infinity, Infinity, Infinity] as Vec3, max: [-Infinity, -Infinity, -Infinity] as Vec3 }));
   let at = 0, ti = 0;
   shown.forEach(({ part }, s) => {
-    const q = part.positions, first = at / 3;
+    const q = part.positions, first = at / 3, b = boxes[s]!;
     for (let i = 0; i + 2 < q.length; i += 3) for (let a = 0; a < 3; a++) {
       const w = (M[a]![0] * q[i]! + M[a]![1] * q[i + 1]! + M[a]![2] * q[i + 2]!) * p.unit; v[at++] = w;
-      if (w < min[a]!) min[a] = w; if (w > max[a]!) max[a] = w; if (w < boxes[s]!.min[a]!) boxes[s]!.min[a] = w; if (w > boxes[s]!.max[a]!) boxes[s]!.max[a] = w;
+      if (w < b.min[a]!) b.min[a] = w; if (w > b.max[a]!) b.max[a] = w;
     }
+    for (let a = 0; a < 3; a++) { min[a] = Math.min(min[a]!, b.min[a]!); max[a] = Math.max(max[a]!, b.max[a]!); }
     const n = part.index?.length ?? Math.floor(q.length / 9) * 3;
-    for (let i = 0; i + 2 < n; i += 3) { for (let c = 0; c < 3; c++) idx[ti * 3 + c] = first + (part.index ? part.index[i + c]! : i + c); tri[ti++] = slot.get(s)!; }
+    for (let i = 0; i + 2 < n; i += 3) { for (let c = 0; c < 3; c++) idx[ti * 3 + c] = first + (part.index ? part.index[i + c]! : i + c); tri[ti++] = slotOf.get(s)!; }
   });
+  for (let i = 0; i < v.length; i++) v[i] = v[i]! - min[i % 3]!;
+  for (const b of boxes) for (let a = 0; a < 3; a++) { b.min[a] = b.min[a]! - min[a]!; b.max[a] = b.max[a]! - min[a]!; }
   const size = [0, 1, 2].map((a) => max[a]! - min[a]!) as Vec3;
-  const frontal = projectedArea(v, idx, { min, max }), wheelSet = new Set(p.wheels);
-  const t = tunnel(size, frontal, N, p.ground, p.clearance ?? 0), h = t.cell;
+  return { positions: v, index: idx, triPart: tri, names, slot: new Map(shown.map(({ i }, s) => [i, slotOf.get(s)!])), boxes, size,
+    frontal: projectedArea(v, idx, { min: [0, 0, 0], max: size }), warnings };
+}
+
+/** The four wheels an axle setting stands for, in metres, with the outer faces level with the sides of the car. */
+export const axleCylinders = (a: NonNullable<Placement['axles']>, size: Vec3): { center: Vec3; radius: number; width: number }[] =>
+  [a.front, a.rear].flatMap((x) => [a.width / 2, size[1] - a.width / 2].map((y) => ({ center: [x, y, a.radius] as Vec3, radius: a.radius, width: a.width })));
+
+export function voxelizeArranged(m: Arranged, p: Placement, N: number, U = 0.1): Placed {
+  const warnings = [...m.warnings], wheelSet = new Set(p.wheels), t = tunnel(m.size, m.frontal, N, p.ground, p.clearance ?? 0), h = t.cell;
   // Tyres sink about one cell into the ground, so no false gap forms under them.
-  const onWheels = p.type === 'vehicle' && p.ground !== 'none' && !p.clearance && wheelSet.size > 0;
-  const shift = [t.origin[0], t.origin[1], t.origin[2] - (onWheels ? 1 : 0)];
-  for (let i = 0; i < v.length; i++) v[i] = (v[i]! - min[i % 3]!) / h + shift[i % 3]!;
-  const cells = (w: Vec3): Vec3 => w.map((c, a) => (c - min[a]!) / h + shift[a]!) as Vec3;
-  const wheels: Wheel[] = shown.flatMap(({ i }, s) => {
-    if (!wheelSet.has(i)) return [];
-    const a = cells(boxes[s]!.min), b = cells(boxes[s]!.max);
-    return [{ part: slot.get(s)!, center: a.map((c, d) => (c + b[d]!) / 2) as Vec3, radius: (b[2] - a[2]) / 2, width: b[1] - a[1] }];
+  const onWheels = p.type === 'vehicle' && p.ground !== 'none' && !p.clearance && (wheelSet.size > 0 || !!p.axles);
+  const shift: Vec3 = [t.origin[0], t.origin[1], t.origin[2] - (onWheels ? 1 : 0)], cells = (w: Vec3): Vec3 => w.map((c, a) => c / h + shift[a]!) as Vec3;
+  const v = m.positions.map((c, i) => c / h + shift[i % 3]!);
+  const wheels: Wheel[] = m.boxes.filter((b) => wheelSet.has(b.part)).map((b) => {
+    const lo = cells(b.min), hi = cells(b.max);
+    return { part: m.slot.get(b.part)!, center: lo.map((c, d) => (c + hi[d]!) / 2) as Vec3, radius: (hi[2] - lo[2]) / 2, width: hi[1] - lo[1] };
   });
   const spin = new Map(wheels.map((w) => [w.part, w])), front = wheels.length ? Math.min(...wheels.map((w) => w.center[0])) : 0;
+  const rolls = p.type === 'vehicle' && p.axles && !wheels.length ? axleCylinders(p.axles, m.size).map((w) => ({ center: cells(w.center), radius: w.radius / h, width: w.width / h })) : [];
+  const yaw = ((p.yaw ?? 0) * Math.PI) / 180, ax = -Math.sin(yaw), ay = Math.cos(yaw);
   const r = voxelize({
-    positions: v, index: idx, triPart: tri, partNames: names, dims: t.dims, N, cell: h, seal: p.seal ?? 1,
-    refPoint: p.type === 'vehicle' ? [wheels.length ? front : shift[0]!, t.dims[1] / 2, 0] : cells([0, 1, 2].map((a) => (min[a]! + max[a]!) / 2) as Vec3),
-    // The contact patch moves with the ground (+x), the top of the tyre against it.
-    wallVelocity: p.spinWheels && wheels.length ? (x, _y, z, part, out) => {
-      const w = spin.get(part); out[0] = w ? (-U * (z + 0.5 - w.center[2])) / w.radius : 0; out[1] = 0; out[2] = w ? (U * (x + 0.5 - w.center[0])) / w.radius : 0;
+    positions: v, index: m.index, triPart: m.triPart, partNames: m.names, dims: t.dims, N, cell: h, seal: p.seal ?? 1,
+    noSeal: p.noSeal && new Set([...p.noSeal].flatMap((i) => m.slot.get(i) ?? [])),
+    refPoint: p.type === 'vehicle' ? [wheels.length ? front : rolls[0]?.center[0] ?? shift[0], t.dims[1] / 2, 0] : cells(m.size.map((c) => c / 2) as Vec3),
+    // omega x r about the axle. The contact patch moves with the ground (+x), the top of the tyre against it.
+    wallVelocity: p.spinWheels && (wheels.length || rolls.length) ? (x, y, z, part, out) => {
+      const w = spin.get(part) ?? rolls.find((c) => Math.hypot(x + 0.5 - c.center[0], z + 0.5 - c.center[2]) < c.radius + 1 && Math.abs(y + 0.5 - c.center[1]) < c.width / 2 + 1); out.fill(0); if (!w) return;
+      const k = -U / w.radius, rx = x + 0.5 - w.center[0], ry = y + 0.5 - w.center[1], rz = z + 0.5 - w.center[2];
+      out[0] = k * ay * rz; out[1] = -k * ax * rz; out[2] = k * (ax * ry - ay * rx);
     } : undefined,
   });
-  thinShare(r.model).forEach((share, i) => { if (share > 0.5) warnings.push(`${names[i]} is under 3 cells thick. Use a finer grid for reliable results.`); });
-  return { model: r.model, tunnel: t, sealed: r.sealed, wheels, size, frontal, warnings, positions: v, index: idx, triPart: tri };
+  const thin = thinShare(r.model).flatMap((share, i) => (share > 0.5 ? [m.names[i]!] : []));
+  if (thin.length > 3) warnings.push(`${thin.length} parts are under 3 cells thick. Use a finer grid, or test one part alone.`);
+  else for (const n of thin) warnings.push(`${n} is under 3 cells thick. Use a finer grid for reliable results.`);
+  return { model: r.model, tunnel: t, sealed: r.sealed, wheels, warnings, shift };
 }
+
+export const place = (imported: ImportedModel, p: Placement, N: number, U = 0.1): Placed & Pick<Arranged, 'size' | 'frontal' | 'index'> => {
+  const a = arrange(imported, p); return { ...voxelizeArranged(a, p, N, U), size: a.size, frontal: a.frontal, index: a.index };
+};

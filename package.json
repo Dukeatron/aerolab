@@ -90,6 +90,42 @@
         "name": "AeroLab Project",
         "role": "Editor",
         "rank": "Owner"
+      },
+      {
+        "ext": [
+          "stl",
+          "obj",
+          "glb",
+          "gltf",
+          "ply",
+          "fbx",
+          "3mf",
+          "dae",
+          "3ds",
+          "usd",
+          "usda",
+          "usdc",
+          "usdz",
+          "wrl",
+          "amf",
+          "lwo",
+          "vtk",
+          "kmz",
+          "step",
+          "stp",
+          "iges",
+          "igs",
+          "brep",
+          "3dm",
+          "off",
+          "dxf",
+          "blend",
+          "abc",
+          "zip"
+        ],
+        "name": "3D Model",
+        "role": "Viewer",
+        "rank": "Alternate"
       }
     ],
     "npmRebuild": false
