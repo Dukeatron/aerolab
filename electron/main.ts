@@ -26,7 +26,7 @@ export const CSP = [
   "img-src 'self' blob: data:", "media-src 'self' blob:", "font-src 'self'", "connect-src 'self' blob: data:", "base-uri 'none'", "form-action 'none'",
 ].join('; ');
 
-let win: BrowserWindow | null = null;
+let win: BrowserWindow | null = null, notes: BrowserWindow | null = null;
 const statePath = () => join(app.getPath('userData'), 'window.json');
 
 function restoredBounds(): Electron.Rectangle | { width: number; height: number } {
@@ -48,7 +48,7 @@ function createWindow(): void {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   const save = () => { if (win && !win.isFullScreen()) writeFileSync(statePath(), JSON.stringify(win.getNormalBounds())); };
   win.on('close', save);
-  win.on('closed', () => { win = null; ready = false; });
+  win.on('closed', () => { notes?.close(); win = null; ready = false; });
   win.webContents.on('did-start-loading', () => { ready = false; });
   void win.loadURL(dev ?? 'app://aerolab/index.html');
 }
@@ -106,6 +106,13 @@ void app.whenReady().then(() => {
       if (r.ok) app.addRecentDocument(paths[0]!);
       return r;
     } catch { return { ok: false, reason: 'damaged', message: 'This file could not be opened.', fix: 'Check that it still exists and that you are allowed to read it.' }; }
+  });
+  ipcMain.handle('fullscreen', (_e, on: boolean) => { if (win && win.isFullScreen() !== !!on) win.setFullScreen(!!on); });
+  ipcMain.on('presenter', (_e, on: boolean) => {
+    if (!on || !win) { notes?.close(); return; } if (notes) { notes.focus(); return; }
+    const here = screen.getDisplayMatching(win.getBounds()), a = (screen.getAllDisplays().find((q) => q.id !== here.id) ?? here).workArea;
+    notes = new BrowserWindow({ x: a.x + 40, y: a.y + 40, width: Math.min(1000, a.width - 80), height: Math.min(680, a.height - 80), title: 'Presenter', webPreferences: { preload: join(__dirname, '../preload/preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
+    notes.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); notes.webContents.on('will-navigate', (e) => e.preventDefault()); notes.on('closed', () => { notes = null; }); void notes.loadURL(`${dev ?? 'app://aerolab/index.html'}?presenter`);
   });
   const folders = new Map<string, string>(); // only folders the user chose in this session can be written to
   ipcMain.handle('export:folder', async (_e, name: string) => {

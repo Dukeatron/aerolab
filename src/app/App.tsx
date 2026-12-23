@@ -4,6 +4,7 @@ import { RANGE, stops } from '../render/theme';
 import { usesCustom, type ViewName } from '../render/view';
 import { airFrom } from '../solver/plan';
 import { Compare } from './Compare';
+import { Present, Show } from './Show';
 import { Explorer } from './Explorer';
 import { ExportSheet } from './ExportSheet';
 import { exportProject } from './exports';
@@ -68,7 +69,7 @@ export function App() {
     void boot();
     const dark = matchMedia('(prefers-color-scheme: dark)'), theme = (): void => look({ dark: dark.matches }); theme(); dark.addEventListener('change', theme);
     const shot = (): void => void screenshot(document.querySelector('canvas')!);
-    const off = [window.aero.onOpen((p) => void openPaths(p)), window.aero.onThermal(onThermal), window.aero.onMenu((c) => { if (c === 'open') void openDialog(); if (c === 'frame') frameObject(); if (c === 'screenshot') shot(); if (c === 'help') setHelp(true); if (c === 'export') set({ sheet: 'export' }); if (c === 'save') void exportProject(); if (c === 'validation') set({ sheet: 'validation' }); })];
+    const off = [window.aero.onOpen((p) => void openPaths(p)), window.aero.onThermal(onThermal), window.aero.onMenu((c) => { if (c === 'open') void openDialog(); if (c === 'frame') frameObject(); if (c === 'screenshot') shot(); if (c === 'help') setHelp(true); if (c === 'export') set({ sheet: 'export' }); if (c === 'present') set({ sheet: 'present' }); if (c === 'save') void exportProject(); if (c === 'validation') set({ sheet: 'validation' }); })];
     const key = (e: KeyboardEvent): void => {
       if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest('input, select, textarea') || (e.key === ' ' && (e.target as HTMLElement).closest('button, summary'))) return;
       const act: Record<string, () => void> = { ' ': togglePause, ...Object.fromEntries(VIEWS.map(([v], i) => [i + 1, () => look({ view: v })])), f: frameObject, s: shot, '?': () => setHelp((h) => !h), Escape: () => { setHelp(false); set({ sheet: '', same: null }); } };
@@ -78,12 +79,12 @@ export function App() {
   }, []);
   const drop = (e: React.DragEvent): void => { e.preventDefault(); setOver(false); const p = [...e.dataTransfer.files].map((f) => window.aero.pathOf(f)).filter(Boolean); if (p.length) void openPaths(p); };
   return <div className={`app ${over ? 'over' : ''}`} data-phase={s.phase} data-fps={s.fps.toFixed(0)} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={(e) => { if (!e.relatedTarget) setOver(false); }} onDrop={drop}>
-    <header className="top"><strong>AeroLab</strong>{s.name && <span>{s.name}</span>}<div className="spacer" /><button type="button" onClick={() => set({ sheet: s.sheet === 'runs' ? '' : 'runs' })}>Saved runs</button><button type="button" onClick={() => set({ sheet: 'compare', compare: s.compare.length ? s.compare : s.runId ? [s.runId] : [] })}>Compare</button><button type="button" onClick={() => set({ sheet: 'export' })}>Export</button><button type="button" onClick={() => void openDialog()}>Open…</button></header>
+    <header className="top"><strong>AeroLab</strong>{s.name && <span>{s.name}</span>}<div className="spacer" /><button type="button" onClick={() => set({ sheet: s.sheet === 'runs' ? '' : 'runs' })}>Saved runs</button><button type="button" onClick={() => set({ sheet: 'compare', compare: s.compare.length ? s.compare : s.runId ? [s.runId] : [] })}>Compare</button><button type="button" onClick={() => set({ sheet: 'export' })}>Export</button><button type="button" onClick={() => set({ sheet: 'present' })}>Present</button><button type="button" onClick={() => void openDialog()}>Open…</button></header>
     <div className="work">{s.phase !== 'empty' && <Setup />}<Viewport />{s.phase !== 'empty' && <Results />}</div>
     <Bottom />
     {s.notice && <div className="toast" role="status">{s.notice}<button type="button" onClick={() => set({ notice: '' })}>OK</button></div>}
     {s.error && <div className="toast bad" role="alert" data-testid="error"><div><b>{s.error.message}</b><p>{s.error.fix}</p></div><button type="button" onClick={() => set({ error: null })}>OK</button></div>}
-    {s.sheet === 'data' && <Explorer />}{s.sheet === 'compare' && <Compare />}{s.sheet === 'export' && <ExportSheet />}{s.sheet === 'runs' && <Runs />}{s.sheet === 'validation' && <Validation />}<Same />
+    {s.sheet === 'data' && <Explorer />}{s.sheet === 'compare' && <Compare />}{s.sheet === 'export' && <ExportSheet />}{s.sheet === 'present' && <Present />}{s.show && <Show id={s.show.run} loop={s.show.loop} />}{s.sheet === 'runs' && <Runs />}{s.sheet === 'validation' && <Validation />}<Same />
     {s.checking && <div className="checking" role="status">{s.checking}<button type="button" onClick={stop}>Stop</button></div>}
     {s.askBattery && <div className="sheet" role="dialog" aria-label="On battery"><div><h2>Run on battery?</h2><p>This run takes more than 10 minutes and uses a lot of power. You can plug in first.</p><div className="buttons"><button type="button" onClick={() => set({ askBattery: false })}>Not now</button><button type="button" className="primary" onClick={() => void run(true)}>Run anyway</button></div></div></div>}
     {help && <div className="sheet" role="dialog" aria-label="Help" onClick={() => setHelp(false)}><div><h2>Keys and gestures</h2><dl className="keys">{HELP.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></div></div>}

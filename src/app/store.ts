@@ -38,6 +38,8 @@ export interface State {
   sheet: Sheet; /** An earlier run with the same model and settings. */ same: Saved | null;
   /** The reference shape on screen, and the check or sweep in progress. */
   /** Data Explorer: open tab, chosen entry, and entries picked for the report. */
+  /** The show on screen, played from a saved run. */
+  show: { run: string; loop: boolean } | null;
   /** Runs chosen for comparison, the first being the one others are measured against. */
   compare: string[]; tab: Tab; entry: string; report: string[];
   check: string; checking: string; checks: CheckResult[]; sweeps: Sweep[]; /** Points to record, in metres on the object. */ probes: { at: [number, number, number]; name: string }[]; adding: boolean; /** What the last grid check or Run both found. */ verdict: string;
@@ -48,7 +50,7 @@ export const initial: State = {
   phase: 'empty', name: '', busy: '', error: null, notice: '', info: null, gpu: null, mlups: 0, understanding: null, parts: [], notes: [], warnings: [], triangles: 0,
   size: [1, 1, 1], frontal: 1, duration: 0, time: 0, splitDone: false, placement: null, kmh: 120, preset: 'Standard', airflow: 'auto', turbo: false,
   look: { view: 'air', axis: 1, at: 0.5, scale: 'speed', average: false, dark: true, particles: 80_000, rake: null, custom: null, tilt: 0, level: 0 }, outcome: null, stale: false, progress: 0, secondsLeft: 0, tunnel: null, fps: 0, askBattery: false,
-  air: STANDARD_AIR, user: NO_USER, level: 'Everything', wind: 0, data: 0, runId: '', runs: [], free: Infinity, sheet: '', same: null, compare: [], tab: 'Forces', entry: 'drag', report: [], check: '', checking: '', checks: [], sweeps: [], probes: [], adding: false, verdict: '',
+  air: STANDARD_AIR, user: NO_USER, level: 'Everything', wind: 0, data: 0, runId: '', runs: [], free: Infinity, sheet: '', same: null, show: null, compare: [], tab: 'Forces', entry: 'drag', report: [], check: '', checking: '', checks: [], sweeps: [], probes: [], adding: false, verdict: '',
 };
 export const useApp = create<State>(() => initial);
 export const set = useApp.setState;

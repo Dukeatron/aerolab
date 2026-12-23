@@ -114,3 +114,10 @@ Not yet exercised through the interface: split pieces, wheels in one mesh, per-p
 - Export all data: 83 files at N 48. All 49 single numbers reopen in Python exactly equal; surface forces in the table add up to the drag within 1%.
 - A sweep of wind angle 0, 4, 8 degrees, with the app killed during the second run, continued and finished: drag 992, 968, 1,065 N at Preview.
 - Found by looking at screenshots, now tested: the force inside a box around the whole car read 513 N of 992 N, because the recording cells just outside the surface were left out.
+
+## Phase 7: presentation mode (2026-12-23)
+
+- Full rehearsals from saved Preview runs, car and tower: 120 fps in five of six scenes, 83 (tower) and 93 (car) in the wake scene.
+- No banned word on screen in any template, for four object types, five drag levels and four lift levels; none in either rehearsal.
+- Two car versions with the same settings: "about 20% less drag" for a lower roof. Runs with different settings are not offered for comparison.
+- A 40 s show films in 5 s at 1080p. Second display not tested: this Mac had one screen, so the presenter window opened on the same one.

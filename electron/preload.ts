@@ -16,6 +16,7 @@ const api: AeroApi = {
   chooseFiles: () => ipcRenderer.invoke('choose'),
   importPaths: (paths, o) => ipcRenderer.invoke('import', paths, o ?? {}),
   pathOf: (f) => webUtils.getPathForFile(f),
+  fullScreen: (on) => ipcRenderer.invoke('fullscreen', on), presenter: (on) => ipcRenderer.send('presenter', on),
   exportFolder: (n) => ipcRenderer.invoke('export:folder', n), exportFile: (t, n, d) => ipcRenderer.invoke('export:file', t, n, d), readProject: (p) => ipcRenderer.invoke('project:read', p),
   saveFile: (n, d) => ipcRenderer.invoke('save', n, d),
   running: (v) => ipcRenderer.send('running', v),

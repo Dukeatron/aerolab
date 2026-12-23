@@ -60,7 +60,7 @@ export function attach(canvas: HTMLCanvasElement): () => void {
         if (get().phase !== 'running' && view.quality < 1) view.quality = 1;
       }
       canvas.parentElement?.style.setProperty('--wind', `${view.camera.windAngle()}deg`);
-      if (dt < 1000) view.draw(get().look, dirty); dirty = false;
+      if (dt < 1000 && !get().show) { view.draw(get().look, dirty); dirty = false; }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);

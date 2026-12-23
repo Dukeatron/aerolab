@@ -23,6 +23,9 @@ export interface AeroApi {
   importPaths(paths: string[], o?: { deflection?: number; time?: number }): Promise<ImportReply>;
   /** The path of a file dropped on the window. */
   pathOf(file: File): string;
+  fullScreen(on: boolean): Promise<void>;
+  /** Opens or closes the presenter's window, on a second display when there is one. */
+  presenter(on: boolean): void;
   /** Asks where to put a new folder. Null when cancelled. */
   exportFolder(name: string): Promise<{ token: string; path: string } | null>;
   exportFile(token: string, name: string, data: Uint8Array): Promise<void>;

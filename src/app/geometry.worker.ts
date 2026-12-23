@@ -26,7 +26,7 @@ self.onmessage = (e: MessageEvent<{ id: number; ask: Ask }>) => {
       model = ask.split ? splitPieces(ask.model) : ask.model;
       out = { understanding: understand(model, ask.name), names: model.parts.map((p) => p.name) };
     } else if (ask.kind === 'unzip') { // a project file may come from anyone: fixed names only, and a limit on what it may grow to
-      let total = 0; const files = unzipSync(ask.file, { filter: (f) => { if (!/^(meta|history|surface|half|near|road|taps|probes|solid|findings|thumb|model|snap-\d{4})\.(json|bin|png)$/.test(f.name)) return false; total += f.originalSize; if (total > 12e9) throw new Error('This project file is too large to open'); return true; } });
+      let total = 0; const files = unzipSync(ask.file, { filter: (f) => { if (!/^(meta|history|surface|half|near|road|taps|probes|solid|findings|show|thumb|model|snap-\d{4})\.(json|bin|png)$/.test(f.name)) return false; total += f.originalSize; if (total > 12e9) throw new Error('This project file is too large to open'); return true; } });
       out = { files }; for (const f of Object.values(files)) if (f.byteLength === f.buffer.byteLength) move.push(f.buffer as ArrayBuffer);
     } else if (ask.kind === 'arrange' || ask.kind === 'shape') {
       const a = arrange(ask.kind === 'shape' ? (ask.placement.split ? splitPieces(ask.model) : ask.model) : model!, ask.placement), arranged_ = a; if (ask.kind === 'arrange') arranged = a;
