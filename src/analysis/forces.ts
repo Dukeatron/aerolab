@@ -34,9 +34,9 @@ export function sections(r: RunData, axis: 0 | 1 | 2, s: Scales): { x: number[];
   r.surface.cells.forEach((k, c) => { const b = Math.min(n - 1, Math.max(0, Math.floor(metresOf(r.meta, k)[axis] / s.h) + 1)); for (let a = 0; a < 3; a++) bins[b]![a]! += r.surface.data[12 * c + 4 + a]! * s.F; });
   const acc: V3 = [0, 0, 0]; return { x: bins.map((_, i) => (i - 0.5) * s.h), perMetre: bins.map((b) => b.map((v) => v / s.h) as V3), sum: bins.map((b) => { for (let a = 0; a < 3; a++) acc[a]! += b[a]!; return [...acc] as V3; }) };
 }
-/** Mean force in newtons on the surface inside a box given in metres on the object. */
+/** Mean force in newtons on the surface inside a box given in metres on the object. The recording cells sit just outside the surface, so each is first moved onto the object's own box: a box around the whole object then holds all of the force. */
 export function forceInBox(r: RunData, min: V3, max: V3, s = scales(r.meta)): V3 {
-  const o: V3 = [0, 0, 0]; r.surface.cells.forEach((k, c) => { const p = metresOf(r.meta, k); if (p.every((v, a) => v >= min[a]! && v <= max[a]!)) for (let a = 0; a < 3; a++) o[a]! += r.surface.data[12 * c + 4 + a]! * s.F; }); return o;
+  const o: V3 = [0, 0, 0]; r.surface.cells.forEach((k, c) => { const p = metresOf(r.meta, k).map((v, a) => Math.max(0, Math.min(r.meta.size[a]!, v))); if (p.every((v, a) => v >= min[a]! - 1e-6 && v <= max[a]! + 1e-6)) for (let a = 0; a < 3; a++) o[a]! += r.surface.data[12 * c + 4 + a]! * s.F; }); return o;
 }
 /** Point on the line of action nearest the moment reference, in metres on the object. */
 export function centreOfPressure(m: RunMeta, F: readonly number[], M: readonly number[]): V3 {

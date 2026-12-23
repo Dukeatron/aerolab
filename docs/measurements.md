@@ -107,3 +107,10 @@ The spec tunnel is kept. A longer one needs several times the cells.
 
 Statistics on the GPU match the same sums on the processor to 4.2e-7. A Preview run saves about 603 MB in 210 files.
 Not yet exercised through the interface: split pieces, wheels in one mesh, per-part sealing, spinning parts, wind profile, grid check, Run both, battery and thermal handling.
+
+## Phase 6: data window, sweeps, compare, export (2026-12-23)
+
+- All 126 quantities that apply to a car open without a missing or invalid value; 61 ms each once the first list is worked out.
+- Export all data: 83 files at N 48. All 49 single numbers reopen in Python exactly equal; surface forces in the table add up to the drag within 1%.
+- A sweep of wind angle 0, 4, 8 degrees, with the app killed during the second run, continued and finished: drag 992, 968, 1,065 N at Preview.
+- Found by looking at screenshots, now tested: the force inside a box around the whole car read 513 N of 992 N, because the recording cells just outside the surface were left out.

@@ -16,7 +16,7 @@ function Thumb({ id }: { id: string }) {
   const [url, setUrl] = useState(''); useEffect(() => { let u = '', on = true; void window.aero.runs.read(id, 'thumb.png').then((d) => { if (d && on) { u = URL.createObjectURL(new Blob([d as Uint8Array<ArrayBuffer>], { type: 'image/png' })); setUrl(u); } }); return () => { on = false; if (u) URL.revokeObjectURL(u); }; }, [id]);
   return url ? <img src={url} alt="" /> : <div className="nothumb" />;
 }
-export const drag = (r: Saved): string => { const d = r.meta.numbers.drag; return d ? `${d[0].toPrecision(3)} N drag` : 'No result'; };
+export const drag = (r: Saved): string => { const d = r.meta.numbers.drag; return d ? `${Math.abs(d[0]) >= 100 ? Math.round(d[0]).toLocaleString("en") : d[0].toPrecision(3)} N drag` : 'No result'; };
 export function Runs() {
   const { runs, free, runId, phase } = useApp(), [sure, setSure] = useState(''), busy = ['running', 'paused', 'preparing', 'opening'].includes(phase); useEffect(() => { void refresh(); }, []);
   return <Sheet title="Saved runs">

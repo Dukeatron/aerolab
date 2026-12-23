@@ -11,6 +11,9 @@ let made: { r: RunData; x: Context } | null = null;
 /** One shared context per run and speed, so nothing is worked out twice. */
 export function contextOf(r: RunData, kmh = r.meta.kmh): Context { if (made?.r !== r || made.x.kmh !== kmh) made = { r, x: new Context(r, kmh) }; return made.x; }
 
+/** Drops kept values after an input such as mass has changed. */
+export const forget = (): void => { made = null; };
+
 /** Air values as a texture: value times weight, then weight. Solid cells weigh nothing, so they never bleed into the air. */
 export function airTexture(r: RunData, v: Float32Array): Float16Array<ArrayBuffer> { const o = new Float16Array(v.length * 2), d = r.half.data; for (let i = 0; i < v.length; i++) if (d[12 * i + 4]! + d[12 * i + 5]! + d[12 * i + 6]! > 0) { o[2 * i] = v[i]!; o[2 * i + 1] = 1; } return o; }
 /** Surface values spread into the half-resolution cells around them. */

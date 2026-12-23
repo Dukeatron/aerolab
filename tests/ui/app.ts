@@ -6,8 +6,8 @@ import { type SampleName, SAMPLES } from '../../src/app/samples';
 
 export interface Session { app: ElectronApplication; page: Page; dir: string; problems: string[] }
 /** Tests the packaged app instead when AEROLAB_APP names its executable. */
-export async function open(args: string[] = []): Promise<Session> {
-  const dir = mkdtempSync(join(tmpdir(), 'aerolab-ui-')), built = process.env.AEROLAB_APP, app = await _electron.launch({ ...(built ? { executablePath: built, args } : { args: ['.', ...args] }), env: { ...process.env, AEROLAB_DATA: join(dir, 'data') } as Record<string, string> });
+export async function open(args: string[] = [], again?: string): Promise<Session> {
+  const dir = again ?? mkdtempSync(join(tmpdir(), 'aerolab-ui-')), built = process.env.AEROLAB_APP, app = await _electron.launch({ ...(built ? { executablePath: built, args } : { args: ['.', ...args] }), env: { ...process.env, AEROLAB_DATA: join(dir, 'data') } as Record<string, string> });
   const page = await app.firstWindow(), problems: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); }); page.on('pageerror', (e) => problems.push(e.message));
   return { app, page, dir, problems };
