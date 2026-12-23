@@ -4,10 +4,12 @@ import { cpus, totalmem } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
 import { app, BrowserWindow, ipcMain, nativeTheme, net, powerMonitor, protocol, screen, session } from 'electron';
 import type { MacInfo } from './api';
+import { importFiles, readFiles } from './importer';
 import { buildMenu } from './menu';
 
 const dev = process.env.AEROLAB_DEV_URL;
 const reportOnly = process.argv.includes('--gpu-report');
+const checkAt = process.argv.indexOf('--import-check');
 const ui = join(__dirname, '../renderer');
 app.setName('AeroLab');
 if (process.env.AEROLAB_DATA) app.setPath('userData', process.env.AEROLAB_DATA);
@@ -54,10 +56,20 @@ function macInfo(): MacInfo {
     electron: process.versions.electron, appVersion: app.getVersion(), dataDir: app.getPath('userData') };
 }
 
-if (!reportOnly && !process.env.AEROLAB_DATA && !app.requestSingleInstanceLock()) app.quit();
+if (!reportOnly && checkAt < 0 && !process.env.AEROLAB_DATA && !app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
+/** `--import-check file...` opens each file through the real import helper, prints what it found, and quits. */
+async function importCheck(paths: string[]): Promise<void> {
+  await Promise.all(paths.map(async (p) => {
+    const t = Date.now(), r = await importFiles({ files: await readFiles(p) });
+    console.log('IMPORT ' + p.split('/').pop() + ' ' + (r.ok ? `ok ${r.model.via} ${r.model.parts.length} parts, ${r.understanding.type}` : `${r.reason}: ${r.message}`) + ` (${Date.now() - t} ms)`);
+  }));
+  app.quit();
+}
+
 void app.whenReady().then(() => {
+  if (checkAt >= 0) return importCheck(process.argv.slice(checkAt + 1));
   mkdirSync(app.getPath('userData'), { recursive: true });
   protocol.handle('app', async (req) => {
     const path = normalize(join(ui, decodeURIComponent(new URL(req.url).pathname)));

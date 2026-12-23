@@ -9,20 +9,24 @@ export interface BoundarySource {
   wallVelocity?(x: number, y: number, z: number, part: number, out: Float32Array): void;
 }
 
+/** Half-open cell ranges holding every solid cell and at least one cell of air around it. */
+export interface Range { min: [number, number, number]; max: [number, number, number] }
+
 /**
  * Finds air cells with a solid neighbour, marks them 2 in `flags`, and returns their records
  * sorted by part and padded to whole groups.
  */
 export function buildBoundary(
-  flags: Uint8Array, dims: [number, number, number], src: BoundarySource, partCount = 1,
+  flags: Uint8Array, dims: [number, number, number], src: BoundarySource, partCount = 1, range?: Range,
 ): Uint32Array<ArrayBuffer> {
   const [NX, NY, NZ] = dims;
   const off = C.map((c) => -(c[0] + NX * (c[1] + NY * c[2])));
   const found: number[][] = Array.from({ length: partCount }, () => []);
-  for (let z = 0; z < NZ; z++) for (let y = 0; y < NY; y++) {
+  const lo = range?.min ?? [0, 0, 0], hi = range?.max ?? dims, xa = Math.max(1, lo[0]), xb = Math.min(NX - 1, hi[0]);
+  for (let z = lo[2]; z < hi[2]; z++) for (let y = lo[1]; y < hi[1]; y++) {
     const edge = y === 0 || y === NY - 1 || z === 0 || z === NZ - 1;
-    let k = (z * NY + y) * NX + 1;
-    for (let x = 1; x < NX - 1; x++, k++) {
+    let k = (z * NY + y) * NX + xa;
+    for (let x = xa; x < xb; x++, k++) {
       if (flags[k] === 1) continue;
       let mask = 0;
       for (let i = 1; i < Q; i++) {

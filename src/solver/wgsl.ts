@@ -208,10 +208,13 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) nw: v
   u /= 1.0+d;
   let ur = u-uw; let tv = ur-dot(ur, m)*m; let ut = length(tv);
   var shear = 0.0; var slip = 0.0;
-  // Inside corners (9 or more blocked directions) use plain bounce-back: a log-law layer has no meaning there, and the
-  // slip pushes air into the facing wall until the run diverges. No cell of any oracle shape exceeds 8, so this
-  // changes nothing the reference solver covers. See docs/measurements.md.
-  if (P.wall != 0u && ut > 1e-6 && countOneBits(mask) <= 8u) {
+  // The log law needs one wall behind one clear normal. In inside corners (9 or more blocked directions), and where a
+  // blocked direction points away from the surface the normal describes (ragged or thin geometry), the slip pushes air
+  // into another wall until the run diverges, so those cells use plain bounce-back. The oracle shapes stay below both
+  // limits (8 and 0.062), so this changes nothing the reference solver covers. See docs/measurements.md.
+  var away = -1.0;
+  for (var i = 1u; i < 19u; i++) { if ((mask & (1u << i)) != 0u) { away = max(away, dot(cv(OPP[i]), m)); } }
+  if (P.wall != 0u && ut > 1e-6 && countOneBits(mask) <= 8u && away <= 0.1) {
     let t = tv/ut;
     var us = 0.05*ut;
     for (var s = 0; s < 4; s++) { us = ut/(2.44*log(max(us*0.5/P.nu, 2.0))+5.2); }

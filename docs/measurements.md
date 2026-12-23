@@ -21,3 +21,8 @@ Reproduce with `scripts/ahmed-fine.ts`, `scripts/ahmed-friction.ts` and `scripts
 - **One addition to the SPEC 5.1 scheme.** With the wall model on, a box car diverged by step 28 in an inside corner between body and
   cabin (12 of 18 directions blocked). The wall model is now skipped in cells with 9 or more blocked directions. The sphere, Ahmed body
   and box have at most 8 at every grid tried, so results against the C oracle are unchanged.
+- **Second limit on the wall model.** It is also skipped where a blocked direction points away from the estimated surface normal (dot product
+  above 0.1). Ragged and very thin shapes (a ball with 20% of its triangles missing, a Möbius strip) diverged without this. Oracle shapes
+  reach at most 0.062, so they are unaffected.
+- **Gentle start.** Some shapes, such as an open shell, pass 0.4 lattice speed for a few steps when the flow starts (0.43 at step 60, 0.17 once
+  settled). The first retry leaves the wall model off for the first body length, which is never averaged. The second also sets tau0 to 0.502.

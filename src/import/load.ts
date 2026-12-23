@@ -35,12 +35,29 @@ export interface LoadOptions {
   time?: number;
   /** Where to resolve the WASM packages from. */
   require?: NodeJS.Require;
+  /** The Draco decoder script, when it is not in node_modules. */
+  draco?: string;
   /** Overrides the Blender location. Null disables it. */
   blender?: string | null;
 }
 const BLENDER = '/Applications/Blender.app/Contents/MacOS/Blender';
 const text = (b: Uint8Array): string => new TextDecoder().decode(b);
 const own = (b: Uint8Array): ArrayBuffer => b.slice().buffer;
+/** The VTK loader always reads 250 bytes of header, and throws on files shorter than that. */
+const padded = (b: Uint8Array): Uint8Array => { if (b.length >= 256) return b; const o = new Uint8Array(256).fill(10); o.set(b); return o; };
+/** rhino3dm exposes these as properties in some versions and as methods in others. */
+const field = (o: any, k: string): any => (typeof o[k] === 'function' ? o[k]() : o[k]);
+/** Every entry of a rhino3dm table, by whichever access that version offers. */
+function items(t: any): any[] {
+  const n = field(t, 'count') as number;
+  if (typeof t.get === 'function') return Array.from({ length: n }, (_, i) => t.get(i));
+  if (typeof t[Symbol.iterator] === 'function') return [...t];
+  const it = field(t, 'iterator'), out: any[] = [];
+  if (it && typeof it[Symbol.iterator] === 'function') return [...it];
+  for (let r = it?.next?.(); r && !r.done && out.length < n; r = it.next()) out.push(r.value);
+  if (out.length !== n) throw new Error('This rhino3dm version lists objects in an unknown way');
+  return out;
+}
 const base = (p: string): string => p.split(/[\\/]/).pop()!.toLowerCase();
 
 /** World-space triangles of everything in a three.js scene, with instances and skeletons applied. */
@@ -96,7 +113,7 @@ async function direct(kind: string, data: Uint8Array, files: Files, o: LoadOptio
   switch (kind) {
     case 'stl': return geom(new STLLoader().parse(own(data)), 'z');
     case 'ply': return geom(new PLYLoader().parse(own(data)), null);
-    case 'vtk': return geom((new VTKLoader() as any).parse(own(data)), null);
+    case 'vtk': return geom((new VTKLoader() as any).parse(own(padded(data))), null);
     case 'obj': return scene(new OBJLoader(manager).parse(text(data)), null, null);
     case 'fbx': {
       const r = new FBXLoader(manager).parse(own(data), ''); pose(r, r.animations, o.time ?? 0, notes);
@@ -117,7 +134,7 @@ async function direct(kind: string, data: Uint8Array, files: Files, o: LoadOptio
     }
     case 'amf': return scene(new AMFLoader(manager).parse(own(data)), 1e-3, 'z'); // the loader converts to millimetres
     case 'glb': case 'gltf': {
-      const l = new GLTFLoader(manager); l.setDRACOLoader(new InlineDraco(o.require) as any); l.setMeshoptDecoder(MeshoptDecoder as any);
+      const l = new GLTFLoader(manager); l.setDRACOLoader(new InlineDraco(o.require, o.draco) as any); l.setMeshoptDecoder(MeshoptDecoder as any);
       // Images do not affect the air. Dropping them avoids needing a browser's image decoder.
       l.register((p: any) => ({ name: 'NoImages', loadTexture: async () => null, beforeRoot: async () => { p.json.textures = p.json.textures?.map(() => ({})); } }) as any);
       const r = await l.parseAsync(kind === 'glb' ? own(data) : text(data), ''); pose(r.scene, r.animations, o.time ?? 0, notes);
@@ -132,17 +149,17 @@ async function cad(kind: string, data: Uint8Array, o: LoadOptions, req: NodeJS.R
   if (kind === '3dm') {
     const r = await req('rhino3dm')(), doc = r.File3dm.fromByteArray(data), parts: Part[] = [];
     if (!doc) throw new Error('Not a readable Rhino file');
-    const SCALE: Record<number, number> = { 1: 1e-6, 2: 1e-3, 3: 1e-2, 4: 1, 5: 1e3, 8: 0.0254, 9: 0.3048 };
-    const us = doc.settings().modelUnitSystem, objs = doc.objects(); let bare = 0;
-    for (let i = 0; i < objs.count; i++) {
-      const ob = objs.get(i), g = ob.geometry(), meshes: any[] = [];
+    const SCALE: Record<number, number> = { 1: 1e-6, 2: 1e-3, 3: 1e-2, 4: 1, 5: 1e3, 7: 2.54e-5, 8: 0.0254, 9: 0.3048, 10: 1609.344, 14: 0.1, 15: 10, 16: 100, 19: 0.9144 };
+    const us = field(doc, 'settings').modelUnitSystem, objs = items(field(doc, 'objects')); let bare = 0;
+    for (const ob of objs) {
+      const g = field(ob, 'geometry'), meshes: any[] = [];
       if (g instanceof r.Mesh) meshes.push(g);
       else if (g instanceof r.Extrusion) { const m = g.getMesh(r.MeshType.Any); if (m) meshes.push(m); }
       else if (g instanceof r.SubD) { g.subdivide(3); meshes.push(r.Mesh.createFromSubDControlNet(g)); }
-      else if (g instanceof r.Brep) { const f = g.faces(); for (let j = 0; j < f.count; j++) { const m = f.get(j).getMesh(r.MeshType.Any); if (m) meshes.push(m); else bare++; } }
+      else if (g instanceof r.Brep) { for (const f of items(field(g, 'faces'))) { const m = f.getMesh(r.MeshType.Any); if (m) meshes.push(m); else bare++; } }
       for (const m of meshes) {
         const j = m.toThreejsJSON().data; if (!j?.attributes?.position) continue;
-        parts.push({ name: ob.attributes().name || `Part ${parts.length + 1}`, positions: Float32Array.from(j.attributes.position.array), index: j.index ? Uint32Array.from(j.index.array) : null });
+        parts.push({ name: field(ob, 'attributes').name || `Part ${parts.length + 1}`, positions: Float32Array.from(j.attributes.position.array), index: j.index ? Uint32Array.from(j.index.array) : null });
       }
     }
     if (bare) notes.push(`${bare} Rhino surfaces have no saved mesh. In Rhino, use a shaded view and save again to include them.`);
@@ -186,7 +203,7 @@ async function blender(name: string, data: Uint8Array, files: Files, o: LoadOpti
     const src = join(dir, base(name)), out = join(dir, 'aerolab-export.glb');
     for (const [n, b] of files) await writeFile(join(dir, base(n)), b);
     await writeFile(src, data);
-    const ext = extension(name), read = ext === 'blend' ? 'pass' : ext === 'abc' ? 'bpy.ops.wm.alembic_import(filepath=a[0])' : 'raise SystemExit(3)';
+    const ext = extension(name), read = ext === 'blend' ? 'pass' : ext === 'abc' ? 'bpy.ops.wm.read_homefile(use_empty=True)\nbpy.ops.wm.alembic_import(filepath=a[0], as_background_job=False)' : 'raise SystemExit(3)';
     const py = `import bpy,sys\na=sys.argv[sys.argv.index("--")+1:]\n${read}\nbpy.ops.export_scene.gltf(filepath=a[1],export_format="GLB",export_apply=True,export_materials="NONE",export_animations=False)`;
     const args = ['--background', '--factory-startup', '--disable-autoexec', ...(ext === 'blend' ? [src] : []), '--python-exit-code', '4', '--python-expr', py, '--', src, out];
     await new Promise<void>((ok, bad) => execFile(app, args, { timeout: 120_000, maxBuffer: 1 << 26 }, (e) => (e ? bad(e) : ok())));

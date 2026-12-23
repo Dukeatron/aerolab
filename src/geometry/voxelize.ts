@@ -3,7 +3,7 @@ import { BufferAttribute, BufferGeometry, DoubleSide, Ray, Vector3 } from 'three
 import { MeshBVH } from 'three-mesh-bvh';
 import { C } from '../solver/lattice';
 import type { VoxelModel } from '../solver/types';
-import { buildBoundary, frontalCells, maskNormal } from './boundary';
+import { buildBoundary, frontalCells, maskNormal, type Range } from './boundary';
 
 export interface VoxelInput {
   /** Triangle corners in cells, already placed in the tunnel. */
@@ -73,35 +73,54 @@ function spread(state: Uint8Array, front: number[] | Uint32Array, value: number,
 }
 
 export function voxelize(o: VoxelInput): VoxelResult {
-  const { positions: v, index, triPart, dims } = o, [NX, NY, NZ] = dims, n = NX * NY * NZ, P = NX * NY;
-  const surf = new Uint8Array(n), seal = Math.max(0, Math.min(5, Math.round(o.seal ?? 1)));
+  const { positions, index, triPart, dims } = o, seal = Math.max(0, Math.min(5, Math.round(o.seal ?? 1))), pad = seal + 2;
+  // Work in a box around the object: everything outside it is open air, and a tunnel is mostly air.
+  const lo: [number, number, number] = [...dims], hi: [number, number, number] = [0, 0, 0];
+  for (let i = 0; i < index.length; i++) for (let a = 0; a < 3; a++) {
+    const c = positions[index[i]! * 3 + a]!; if (c < lo[a]!) lo[a] = c; if (c > hi[a]!) hi[a] = c;
+  }
+  for (let a = 0; a < 3; a++) { lo[a] = Math.max(0, Math.floor(Math.min(lo[a]!, dims[a]!)) - pad); hi[a] = Math.max(lo[a]! + 1, Math.min(dims[a]!, Math.ceil(Math.max(hi[a]!, 0)) + pad)); }
+  const L = lo.map((v, a) => hi[a]! - v) as [number, number, number], local = solidCells(positions, index, triPart, L, lo, seal, o.noSeal);
+  const flags = new Uint8Array(dims[0] * dims[1] * dims[2]), sealed = new Uint32Array(local.sealed.length); let count = 0;
+  const global = (k: number): number => (((Math.floor(k / (L[0] * L[1])) + lo[2]) * dims[1]) + (Math.floor(k / L[0]) % L[1]) + lo[1]) * dims[0] + (k % L[0]) + lo[0];
+  for (let k = 0; k < local.solid.length; k++) if (local.solid[k]) { flags[global(k)] = 1; count++; }
+  local.sealed.forEach((k, i) => { sealed[i] = global(k); });
+  return { sealed, solidCells: count, model: finish(o, flags, { min: lo, max: hi }) };
+}
+
+function solidCells(positions: Float32Array, index: Uint32Array, triPart: ArrayLike<number>, dims: [number, number, number], lo: [number, number, number], seal: number, noSeal?: ReadonlySet<number>): { solid: Uint8Array; sealed: number[] } {
+  const [NX, NY, NZ] = dims, n = NX * NY * NZ, P = NX * NY, surf = new Uint8Array(n), v = new Float32Array(positions.length), OUT = 1;
+  for (let i = 0; i < v.length; i++) v[i] = positions[i]! - lo[i % 3]!;
   rasterize(v, index, dims, () => false, surf);
-  const marked = (k: number): boolean => (surf[k]! & MARK) !== 0;
-  const inlet: number[] = []; for (let r = 0; r < NY * NZ; r++) if (!marked(r * NX)) inlet.push(r * NX);
-  const OUT = 1;
+  const marked = (k: number): boolean => (surf[k]! & MARK) !== 0, rim0: number[] = [];
+  // Air enters through every face of the box except the ground.
+  for (let z = 0; z < NZ; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+    const face = x === 0 || x === NX - 1 || y === 0 || y === NY - 1 || z === NZ - 1 || (z === 0 && lo[2] > 0);
+    if (face) rim0.push((z * NY + y) * NX + x); else if (x === 1) x = NX - 2;
+  }
   const flood = (blocked: (k: number) => boolean): Uint8Array => {
-    const s = new Uint8Array(n), f = inlet.filter((k) => !blocked(k)); for (const k of f) s[k] = OUT;
+    const s = new Uint8Array(n), f = rim0.filter((k) => !blocked(k)); for (const k of f) s[k] = OUT;
     spread(s, f, OUT, dims, (k) => !blocked(k)); return s;
   };
-  let out = flood(marked), sealed = new Uint32Array(0);
+  let out = flood(marked); const sealed: number[] = [];
   if (seal) {
     // Closing: thicken the surface, fill the outside, then let the outside grow back by the same amount.
     let base = surf;
-    if (o.noSeal?.size) { base = new Uint8Array(n); rasterize(v, index, dims, (t) => o.noSeal!.has(triPart[t]!), base); }
+    if (noSeal?.size) { base = new Uint8Array(n); rasterize(v, index, dims, (t) => noSeal.has(triPart[t]!), base); }
     const thick = new Uint8Array(n), start: number[] = [];
     for (let k = 0; k < n; k++) if (base[k]! & MARK) { thick[k] = 1; start.push(k); }
     spread(thick, start, 1, dims, () => true, seal);
     const s = flood((k) => thick[k] === 1 || marked(k)), rim: number[] = [];
     for (let k = 0; k < n; k++) if (s[k] === OUT && (thick[k + 1] || thick[k - 1] || thick[k + NX] || thick[k - NX] || thick[k + P] || thick[k - P])) rim.push(k);
     spread(s, rim, OUT, dims, (k) => !marked(k), seal);
-    const extra: number[] = []; for (let k = 0; k < n; k++) if (out[k] === OUT && s[k] !== OUT) extra.push(k);
-    sealed = Uint32Array.from(extra); out = s;
+    for (let k = 0; k < n; k++) if (out[k] === OUT && s[k] !== OUT) sealed.push(k);
+    out = s;
   }
   // Surface cells whose centre is outside go back to being air, unless that would open a thin sheet.
   const step = [1, NX, P];
   for (let k = 0; k < n; k++) {
     if (!marked(k)) continue;
-    const x = k % NX, y = Math.floor(k / NX) % NY, z = Math.floor(k / P), c = [x, y, z];
+    const c = [k % NX, Math.floor(k / NX) % NY, Math.floor(k / P)];
     let free = false, across = false;
     for (let a = 0; a < 3; a++) {
       if (c[a]! > 0 && out[k - step[a]!] === OUT) { if (surf[k - step[a]!]! & (1 << a)) across = true; else free = true; }
@@ -109,9 +128,12 @@ export function voxelize(o: VoxelInput): VoxelResult {
     }
     if (free && !across) out[k] = OUT;
   }
-  const flags = new Uint8Array(n); let solidCells = 0;
-  for (let k = 0; k < n; k++) if (out[k] !== OUT) { flags[k] = 1; solidCells++; }
+  const solid = new Uint8Array(n); for (let k = 0; k < n; k++) if (out[k] !== OUT) solid[k] = 1;
+  return { solid, sealed };
+}
 
+function finish(o: VoxelInput, flags: Uint8Array, range: Range): VoxelModel {
+  const { positions: v, index, triPart, dims } = o, [NX, NY, NZ] = dims;
   const area = frontalCells(flags, dims), names = o.partNames.length ? o.partNames : ['Model'];
   const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(v, 3)); g.setIndex(new BufferAttribute(index, 1));
   const bvh = index.length ? new MeshBVH(g, { indirect: true }) : null, ray = new Ray(), dir = new Vector3(), at = new Vector3();
@@ -130,7 +152,7 @@ export function voxelize(o: VoxelInput): VoxelResult {
       const h = bvh.closestPointToPoint(at.set(x + 0.5, y + 0.5, z + 0.5), near, 0, 8); return h ? triPart[h.faceIndex]! : 0;
     },
     wallVelocity: o.wallVelocity,
-  }, names.length);
-  return { sealed, solidCells, model: { dims, N: o.N, cell: o.cell, flags, boundary, partCount: names.length, partNames: names,
-    frontalCells: area, refPoint: o.refPoint ?? [NX / 2, NY / 2, NZ / 2] } };
+  }, names.length, range);
+  return { dims, N: o.N, cell: o.cell, flags, boundary, partCount: names.length, partNames: names,
+    frontalCells: area, refPoint: o.refPoint ?? [NX / 2, NY / 2, NZ / 2] };
 }

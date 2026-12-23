@@ -41,6 +41,8 @@ export interface RunSettings {
   maxBinding?: number;
   /** Lower bound for tau0, used by the stability retry. */
   minTau0?: number;
+  /** Leave the wall model off for the first body length of flow, which is never averaged. */
+  gentleStart?: boolean;
   /** Tests only: wrap in x, with no inlet, outlet or sponge. */
   periodicX?: boolean;
 }

@@ -64,7 +64,15 @@
       "out/preload/**",
       "out/renderer/**",
       "package.json",
-      "!node_modules/**"
+      "!node_modules/**",
+      "node_modules/assimpjs/package.json",
+      "node_modules/assimpjs/dist/**",
+      "node_modules/occt-import-js/package.json",
+      "node_modules/occt-import-js/dist/**",
+      "node_modules/rhino3dm/package.json",
+      "node_modules/rhino3dm/LICENSE*",
+      "node_modules/rhino3dm/rhino3dm.js",
+      "node_modules/rhino3dm/rhino3dm.wasm"
     ],
     "mac": {
       "category": "public.app-category.graphics-design",

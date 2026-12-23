@@ -152,10 +152,10 @@ export class LbmSolver {
       const buf = new ArrayBuffer(PARAMS_BYTES), u = new Uint32Array(buf), i = new Int32Array(buf), f = new Float32Array(buf);
       u.set([nx, NY, NZ, n]); i.set([x0, NX], 4); u.set([ghostL, ghostR], 6);
       f.set([settings.U, this.nu, this.tau0, settings.les ? 0.173 * 0.173 : 0, model.N], 8);
-      u.set([settings.ground === 'none' ? 0 : settings.ground === 'fixed' ? 1 : 2, settings.wallModel ? 1 : 0, bcount], 13);
+      u.set([settings.ground === 'none' ? 0 : settings.ground === 'fixed' ? 1 : 2, settings.wallModel && !settings.gentleStart ? 1 : 0, bcount], 13);
       f.set([...model.refPoint, settings.wind?.alpha ?? 0, settings.wind?.zref ?? 1], 16);
       u.set([phase, groups], 21);
-      return this.buffer(PARAMS_BYTES, GPUBufferUsage.UNIFORM, new Uint8Array(buf));
+      return this.buffer(PARAMS_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST, new Uint8Array(buf));
     }) as [GPUBuffer, GPUBuffer];
     const flagBuf = this.buffer(Math.ceil(n / 4) * 4, S, flags);
     const hasB = bcount > 0;
@@ -222,6 +222,8 @@ struct I { nx: u32, ny: u32, nz: u32, n: u32, dirs: u32, off: u32, zref: f32, al
     });
     pass.end(); this.device.queue.submit([enc.finish()]);
     this.steps = 0;
+    this.waiting = !!this.settings.gentleStart && this.settings.wallModel;
+    if (this.settings.gentleStart) this.setWallModel(false);
   }
 
   /** Buffers holding the newest state. */
@@ -249,10 +251,16 @@ struct I { nx: u32, ny: u32, nz: u32, n: u32, dirs: u32, off: u32, zref: f32, al
     this.device.queue.submit([enc.finish()]); this.steps++;
   }
 
+  private waiting = false;
+  private setWallModel(on: boolean): void {
+    for (const s of this.slabs) for (const p of s.params) this.device.queue.writeBuffer(p, 14 * 4, new Uint32Array([on ? 1 : 0]));
+  }
+
   /** Queues one slice of `pairs` pairs of steps and resolves when its forces have been read back. */
   async slice(pairs: number): Promise<void> {
     if (this.steps & 1) throw new Error('Slices must start on an even step');
     pairs = Math.max(1, Math.min(HISTORY, pairs));
+    if (this.waiting && this.steps >= this.model.N / this.settings.U) { this.waiting = false; this.setWallModel(true); }
     const { device } = this, enc = device.createCommandEncoder(), first = this.steps;
     let pass: GPUComputePassEncoder | null = null;
     for (let p = 0; p < pairs; p++) {
