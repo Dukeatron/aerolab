@@ -1,0 +1,87 @@
+{
+  "name": "aerolab",
+  "productName": "AeroLab",
+  "version": "0.1.0",
+  "description": "A virtual wind tunnel for the Mac",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "ref:build": "sh scripts/build-ref.sh",
+    "ref:cache": "sh scripts/cache-ref.sh",
+    "test:unit": "vitest run --project unit",
+    "test:physics": "vitest run --project physics",
+    "test:import": "vitest run --project import",
+    "test:ui": "playwright test",
+    "start": "node scripts/start.mjs",
+    "build": "vite build && node scripts/build-main.mjs",
+    "pack": "npm run build && electron-builder --mac dir --arm64",
+    "dist": "npm run build && electron-builder --mac dmg --arm64"
+  },
+  "dependencies": {
+    "apache-arrow": "^21.2.0",
+    "assimpjs": "^0.0.10",
+    "mediabunny": "^1.66.8",
+    "occt-import-js": "^0.0.23",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "rhino3dm": "^9.2.0",
+    "three": "^0.188.0",
+    "three-mesh-bvh": "^0.10.1",
+    "uplot": "^1.6.32",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "@webgpu/types": "^0.1.74",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2",
+    "webgpu": "^0.6.2"
+  },
+  "main": "out/main/main.cjs",
+  "author": "AeroLab",
+  "build": {
+    "appId": "local.aerolab.app",
+    "productName": "AeroLab",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "out/main/**",
+      "out/preload/**",
+      "out/renderer/**",
+      "package.json",
+      "!node_modules/**"
+    ],
+    "mac": {
+      "category": "public.app-category.graphics-design",
+      "target": [
+        "dmg"
+      ],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "minimumSystemVersion": "13.0",
+      "darkModeSupport": true
+    },
+    "fileAssociations": [
+      {
+        "ext": "aerolab",
+        "name": "AeroLab Project",
+        "role": "Editor",
+        "rank": "Owner"
+      }
+    ],
+    "npmRebuild": false
+  }
+}
