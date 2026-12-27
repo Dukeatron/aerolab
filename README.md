@@ -33,3 +33,7 @@ The full specification is [SPEC.md](SPEC.md).
 | `npm run ref:build`, then `npm run ref:cache` | Builds the C reference solver and stores its results |
 | `npm run test:physics` | Compares the GPU solver with the C reference |
 | `npm run build`, then `npm run test:ui` | Drives the app itself. The Precision tests need OpenFOAM |
+
+## Licence
+
+[MIT](LICENSE). The libraries AeroLab uses keep their own licences.

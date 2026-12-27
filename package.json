@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "A virtual wind tunnel for the Mac",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
