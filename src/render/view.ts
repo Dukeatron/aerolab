@@ -152,7 +152,7 @@ export class View {
   private readonly groups: Record<'model' | 'ground' | 'slice' | 'wheel' | 'surface' | 'volume' | 'derive', GPUBindGroup>;
   private dots: { buf: GPUBuffer; n: number; move: GPUBindGroup; draw: GPUBindGroup } | null = null;
   private mesh: { pos: GPUBuffer; idx: GPUBuffer; n: number } | null = null; private size: number[] = [1, 1, 1];
-  private flow: { f: FlowSource; at: FlowPlace; live: Binds; mean: Binds; made: GPUTexture | null; volume: GPUBindGroup | null } | null = null; private custom: GPUTexture; private stale = true;
+  private flow: { f: FlowSource; at: FlowPlace; live: Binds; mean: Binds; made: GPUTexture | null; volume: GPUBindGroup | null } | null = null; private custom: GPUTexture; private stale = true; /** The picture last brought up to date: how many samples its average holds, or -1 for the live one. Null when neither is. */ private filled: number | null = null;
   private sealed: { buf: GPUBuffer; n: number; bind: GPUBindGroup } | null = null; private madeFor = false; private wheel: { pos: GPUBuffer; n: number } | null = null;
   private color: GPUTexture | null = null; private depth: GPUTexture | null = null; private frames = 0; private readonly t0 = performance.now();
   /** Share of full Retina resolution. Lowered when frames are slow. */
@@ -194,7 +194,7 @@ export class View {
     this.d.queue.writeBuffer(pos, 0, p as Float32Array<ArrayBuffer>); this.wheel = { pos, n: p.length / 3 };
   }
   setFlow(f: FlowSource | null, at?: FlowPlace): void {
-    this.flow?.made?.destroy(); this.flow = null; this.stale = true; if (!f || !at) return;
+    this.flow?.made?.destroy(); this.flow = null; this.stale = true; this.filled = null; if (!f || !at) return;
     this.bindFlow(f, at); this.frames = 0; this.dots?.buf.destroy(); this.dots = null;
   }
   private bindFlow(f: FlowSource, at: FlowPlace): void {
@@ -222,7 +222,10 @@ export class View {
     f.set([w, h, ...range, dims[0]! / 300, (this.fixed ? this.fixed[1] / 900 : devicePixelRatio * this.quality) * 1.6, look.rake ?? -1, this.frames++], 40); stops(scale, look.dark).forEach((s, i) => f.set([...rgb(s), i ? 1 : look.view === 'iso' ? look.level : (look.tilt * Math.PI) / 180], 48 + 4 * i)); f.set(rgb(c.sealed), 68); f.set(rgb(c.wheel), 72);
     d.queue.writeBuffer(this.uniform, 0, a);
     const enc = d.createCommandEncoder(), src = p && (look.average && p.f.samples ? p.mean : p.live);
-    if (p && refresh) { p.f.updateLive(enc); p.f.updateMean(enc); this.stale = true; }
+    if (p) { // only the picture on show, and at once when the other one was shown before
+      const want = src === p.mean ? p.f.samples : -1, other = this.filled === null || (want < 0) !== (this.filled < 0);
+      if (other || (refresh && (want < 0 || want !== this.filled))) { if (want < 0) p.f.updateLive(enc); else p.f.updateMean(enc); this.filled = want; this.stale = true; }
+    }
     if (p && src && volume && (this.stale || this.madeFor !== look.average)) {
       if (!p.made) { p.made = d.createTexture({ size: p.f.size, dimension: '3d', format: 'rgba16float', usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING }); p.volume = d.createBindGroup({ layout: this.pipe.volume.getBindGroupLayout(1), entries: [{ binding: 0, resource: p.made.createView() }, { binding: 1, resource: this.samp }] }); }
       const m = enc.beginComputePass(); m.setPipeline(this.derive); m.setBindGroup(0, this.groups.derive); m.setBindGroup(1, d.createBindGroup({ layout: this.derive.getBindGroupLayout(1), entries: [(look.average && p.f.samples ? p.f.mean : p.f.live).createView(), p.f.air.createView(), p.made.createView()].map((resource, binding) => ({ binding, resource })) }));

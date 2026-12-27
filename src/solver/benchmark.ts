@@ -1,6 +1,9 @@
 import { sphere } from '../geometry/analytic';
 import { LbmSolver } from './lbm';
 
+/** Raise when the solver gets faster or slower: speeds measured before then no longer count. */
+export const KERNELS = 2;
+
 /** Runs the real solver, forces included, for about `seconds` and returns million cell updates per second. */
 export async function benchmark(device: GPUDevice, seconds = 5): Promise<number> {
   const model = sphere(24), cells = model.flags.length;

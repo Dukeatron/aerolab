@@ -1,7 +1,7 @@
 import { bufferOf, feq, Q, SPLIT } from './lattice';
 import { tau0For } from './settings';
 import { BSTRIDE, EMPTY, FSTRIDE, GROUP, type PartForces, type RunSettings, type VoxelModel } from './types';
-import { boundaryKernel, bulkKernel, forcesKernel, haloKernel, PARAMS_BYTES } from './wgsl';
+import { boundaryKernel, bulkKernel, forcesKernel, haloKernel, lineGroups, PARAMS_BYTES } from './wgsl';
 
 /** Pairs of steps recorded per submission. */
 const HISTORY = 64;
@@ -47,8 +47,8 @@ export class LbmSolver {
   steps = 0;
   /** Called with every pair-averaged force sample, in order. */
   onForces: ((s: ForceSample) => void) | null = null;
-  /** Lets recording and display encode work after each pair of steps. */
-  afterPair: ((enc: GPUCommandEncoder, step: number) => void) | null = null;
+  /** Lets recording add work after each pair of steps, in the solver's own pass: opening one per pair costs time. */
+  afterPair: ((pass: GPUComputePassEncoder, step: number) => void) | null = null;
   private pipes!: { bulk: GPUComputePipeline; boundary: GPUComputePipeline; forces: GPUComputePipeline; halo: GPUComputePipeline };
   private halos: [GPUBindGroup, GPUBindGroup][] = [];
   private owned: GPUBuffer[] = [];
@@ -232,7 +232,7 @@ struct I { nx: u32, ny: u32, nz: u32, n: u32, dirs: u32, off: u32, zref: f32, al
   private encodeStep(pass: GPUComputePassEncoder, c: 0 | 1): void {
     const [, NY, NZ] = this.model.dims;
     pass.setPipeline(this.pipes.bulk);
-    for (const s of this.slabs) { pass.setBindGroup(0, s.bulkBind[c]); pass.dispatchWorkgroups(Math.ceil(s.nx / 32), Math.ceil(NY / 2), Math.ceil(NZ / 2)); }
+    for (const s of this.slabs) { pass.setBindGroup(0, s.bulkBind[c]); pass.dispatchWorkgroups(...lineGroups(s.n)); }
     pass.setPipeline(this.pipes.boundary);
     for (const s of this.slabs) if (s.boundaryBind) {
       const g = Math.ceil(s.bcount / 64), rows = Math.ceil(g / 65535);
@@ -256,21 +256,25 @@ struct I { nx: u32, ny: u32, nz: u32, n: u32, dirs: u32, off: u32, zref: f32, al
     for (const s of this.slabs) for (const p of s.params) this.device.queue.writeBuffer(p, 14 * 4, new Uint32Array([on ? 1 : 0]));
   }
 
-  /** Queues one slice of `pairs` pairs of steps and resolves when its forces have been read back. */
-  async slice(pairs: number): Promise<void> {
+  private delivered: Promise<void> = Promise.resolve();
+  /**
+   * Queues one slice of `pairs` pairs of steps and resolves when its forces have been read back. The work is submitted
+   * before the first wait, so a second slice may be queued behind the first. Forces are always delivered in order.
+   */
+  slice(pairs: number): Promise<void> { const p = this.queue(pairs, this.delivered); this.delivered = p; return p; }
+  private async queue(pairs: number, before: Promise<void>): Promise<void> {
     if (this.steps & 1) throw new Error('Slices must start on an even step');
     pairs = Math.max(1, Math.min(HISTORY, pairs));
     if (this.waiting && this.steps >= this.model.N / this.settings.U) { this.waiting = false; this.setWallModel(true); }
     const { device } = this, enc = device.createCommandEncoder(), first = this.steps;
-    let pass: GPUComputePassEncoder | null = null;
+    const pass = enc.beginComputePass();
     for (let p = 0; p < pairs; p++) {
-      pass ??= enc.beginComputePass();
       this.encodeStep(pass, 0); this.encodeStep(pass, 1);
       pass.setPipeline(this.pipes.forces);
       for (const s of this.slabs) if (s.forceBind) { pass.setBindGroup(0, s.forceBind, [p * 256]); pass.dispatchWorkgroups(Math.ceil(s.groups / 16)); }
-      if (this.afterPair) { pass.end(); pass = null; this.afterPair(enc, first + 2 * p + 2); }
+      this.afterPair?.(pass, first + 2 * p + 2);
     }
-    pass?.end();
+    pass.end();
     const active = this.slabs.filter((s) => s.history);
     const size = active.reduce((a, s) => a + pairs * s.groups * FSTRIDE * 4, 0);
     let read: GPUBuffer | null = null;
@@ -287,6 +291,7 @@ struct I { nx: u32, ny: u32, nz: u32, n: u32, dirs: u32, off: u32, zref: f32, al
     const data = new Float32Array(read.getMappedRange(0, size).slice(0));
     read.unmap();
     if (this.staging.length < 3) this.staging.push(read); else read.destroy();
+    await before;
     if (this.onForces) for (let p = 0; p < pairs; p++) this.onForces(this.reduce(data, active, pairs, p, first + 2 * p + 2));
   }
 

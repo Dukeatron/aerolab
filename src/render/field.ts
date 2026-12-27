@@ -80,9 +80,9 @@ fn cell(x: u32, y: u32, z: u32) -> array<f32,5> {
   dispose(): void { for (const x of [this.live, this.mean, this.air, this.count, ...this.params]) x.destroy(); }
 }
 
-/** Velocity and pressure at half resolution as 16-bit values, four per cell. */
-export async function readTexture(d: GPUDevice, t: GPUTexture, size: readonly number[]): Promise<Float16Array> {
-  const [X, Y, Z] = size as [number, number, number], row = Math.ceil((X * 8) / 256) * 256, b = d.createBuffer({ size: row * Y * Z, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), e = d.createCommandEncoder();
+/** Velocity and pressure at half resolution as 16-bit values, four per cell. The copy is submitted, with anything already in `e`, before the first wait. */
+export async function readTexture(d: GPUDevice, t: GPUTexture, size: readonly number[], e = d.createCommandEncoder()): Promise<Float16Array> {
+  const [X, Y, Z] = size as [number, number, number], row = Math.ceil((X * 8) / 256) * 256, b = d.createBuffer({ size: row * Y * Z, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   e.copyTextureToBuffer({ texture: t }, { buffer: b, bytesPerRow: row, rowsPerImage: Y }, [X, Y, Z]); d.queue.submit([e.finish()]); await b.mapAsync(GPUMapMode.READ);
   const all = new Float16Array(b.getMappedRange()), out = new Float16Array(X * Y * Z * 4); for (let r = 0; r < Y * Z; r++) out.set(all.subarray((r * row) / 2, (r * row) / 2 + X * 4), r * X * 4); b.destroy(); return out;
 }

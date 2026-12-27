@@ -135,16 +135,15 @@ override x0: u32; override nx: u32; override first: u32; override last: u32;
   }
 
   /** Call from the solver's afterPair hook. */
-  encode(enc: GPUCommandEncoder, step: number): void {
-    const take = step > this.from && (step - this.from) % SAMPLE_EVERY === 0 && this.samples < this.maxSamples, p = enc.beginComputePass();
-    if (this.pairs < this.maxPairs) { for (const b of this.probeBinds) { p.setPipeline(this.probePipe); p.setBindGroup(0, b, [this.pairs * this.clockStride]); p.dispatchWorkgroups(1); } this.pairs++; }
+  encode(p: GPUComputePassEncoder, step: number): void {
+    const take = step > this.from && (step - this.from) % SAMPLE_EVERY === 0 && this.samples < this.maxSamples;
+    if (this.pairs < this.maxPairs) { if (this.probes.length) for (const b of this.probeBinds) { p.setPipeline(this.probePipe); p.setBindGroup(0, b, [this.pairs * this.clockStride]); p.dispatchWorkgroups(1); } this.pairs++; }
     if (take) {
       p.setPipeline(this.volumePipe); for (const v of this.volumeBinds) { p.setBindGroup(0, v.bind); p.dispatchWorkgroups(...v.groups); }
       p.setPipeline(this.surfPipe); for (const v of this.surfBinds) { const g = Math.ceil(v.n / 64), rows = Math.ceil(g / 65535); p.setBindGroup(0, v.bind, [this.samples * this.clockStride]); p.dispatchWorkgroups(rows > 1 ? 65535 : g, rows); }
       if (this.roadPipe) { p.setPipeline(this.roadPipe); for (const v of this.roadBinds) { p.setBindGroup(0, v.bind); p.dispatchWorkgroups(...v.groups); } }
       this.samples++; this.sampleSteps.push(step);
     }
-    p.end();
   }
 
   private async read(b: GPUBuffer, bytes = b.size): Promise<Float32Array> {

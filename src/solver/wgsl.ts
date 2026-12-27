@@ -7,6 +7,11 @@ const f = (v: number): string => { const s = v.toPrecision(9); return /[.e]/.tes
 const list = (v: readonly number[], fmt: (n: number) => string): string => v.map(fmt).join(',');
 const SCALE = '32768.0';
 
+/** Cells per work group of the bulk kernel, and the most groups WebGPU allows along one axis. */
+export const LINE = 256, MAX_GROUPS = 65535;
+/** Work groups for `n` items taken in one line, `size` to a group. Item = y * size * MAX_GROUPS + x. */
+export const lineGroups = (n: number, size = LINE): [number, number] => { const g = Math.ceil(n / size), rows = Math.ceil(g / MAX_GROUPS); return [rows > 1 ? MAX_GROUPS : g, rows]; };
+
 /** WGSL has no unary plus. */
 const lead = (s: string): string => s.replace(/^\+/, '');
 
@@ -129,12 +134,14 @@ export function bulkKernel(o: KernelOptions): string {
     return `g[${i}] = ${rd(`s${b}[${s}u*P.n+u32(ki${t})]`)};`;
   }).join('\n    ');
   return common(o) + /* wgsl */ `
-@compute @workgroup_size(32, 2, 2)
+// One straight walk through memory. Work groups shaped as blocks or tunnel rows are up to 1.5 times slower, because the
+// chip then reads memory out of order. See docs/measurements.md.
+@compute @workgroup_size(${LINE})
 fn main(@builtin(global_invocation_id) id: vec3u) {
-  let x = id.x; let y = id.y; let z = id.z;
-  if (x < P.ghostL || x >= P.nx-P.ghostR || y >= P.ny || z >= P.nz) { return; }
-  let k = (z*P.ny+y)*P.nx+x;
-  if (flagAt(k) != 0u) { return; }
+  let k = id.y*${LINE * MAX_GROUPS}u+id.x;
+  if (k >= P.n || flagAt(k) != 0u) { return; }
+  let row = k/P.nx; let x = k-row*P.nx; let z = row/P.ny; let y = row-z*P.ny;
+  if (x < P.ghostL || x >= P.nx-P.ghostR) { return; }
   let X = i32(x)+P.x0;
   var g: array<f32,19>;
   ${o.periodicX ? `

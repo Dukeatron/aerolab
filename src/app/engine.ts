@@ -23,15 +23,17 @@ import { pack } from '../record/store';
 import { wallModelFor } from '../solver/settings';
 import type { Loaded, Shape } from './geometry.worker';
 import { ask } from './worker';
+import { KERNELS } from '../solver/benchmark';
 import { getDevice, runBenchmark, startGpu } from './gpu';
 import { type SampleName, SAMPLES } from './samples';
 import { get, set } from './store';
 
 const RUN_LENGTH = 12;             // body lengths of flow
 const CHECK_EVERY = 200;           // steps between stability checks
+const MOVING = 1000 / 30;          // least time between new pictures of the air during a run, ms
 
 let source: { model: ImportedModel; name: string; paths: string[] } | null = null;
-let view: View | null = null, solver: LbmSolver | null = null, rec: Recorder | null = null, field: FlowSource | null = null, latest: RunData | null = null, token = 0, dirty = false, sliceMs = 12, heat = 1;
+let view: View | null = null, solver: LbmSolver | null = null, rec: Recorder | null = null, field: FlowSource | null = null, latest: RunData | null = null, token = 0, /** The air has moved on, or must be drawn afresh at once. */ dirty: boolean | 'now' = false, stepMs = 0, sliceMs = 12, heat = 1;
 export const history = { /** Iteration of each point, for Precision runs only. */ it: [] as number[], t: [] as number[], cd: [] as number[], cl: [] as number[], cs: [] as number[] };
 const fail = (message: string, fix = ''): void => set({ error: { message, fix } });
 
@@ -40,28 +42,29 @@ export async function boot(): Promise<void> {
   const gpu = await startGpu(); set({ gpu });
   if (!gpu.ok) { window.aero.gpuReport({ ...gpu }); return; }
   void (await getDevice()).lost.then((l) => { if (l.reason !== 'destroyed') { token++; set({ phase: 'failed' }); fail('The graphics processor stopped responding, so the run ended.', 'Quit and reopen AeroLab. Your settings are kept until you do.'); } });
-  const key = `speed:${info.chip}`, known = Number(localStorage.getItem(key));
+  const key = `speed:${info.chip}:${KERNELS}`, known = Number(localStorage.getItem(key));
   if (known > 0 && !info.reportOnly) set({ mlups: known }); else { const m = await runBenchmark(); localStorage.setItem(key, String(m)); set({ mlups: m }); gpu.mlups = m; }
   window.aero.gpuReport({ ...gpu, mlups: get().mlups });
 }
 
 /** Starts drawing into a canvas. Returns a function that stops. */
 export function attach(canvas: HTMLCanvasElement): () => void {
-  let live = true, last = performance.now(), slow = 0, n = 0, since = last, drawn = 0, sharp = 1;
+  let live = true, last = performance.now(), slow = 0, n = 0, since = last, drawn = 0, renewed = 0, sharp = 1;
   void getDevice().then((d) => {
     if (!live) return; view = new View(d, canvas); if (shape) view.setShape(shape.positions, shape.index, shape.size, true); showWheels(); showFlow();
     const tick = (): void => {
       if (!live || !view) return;
       const now = performance.now(), dt = now - last; last = now; // Cloud views cost the chip far more than the others, so during a run they get a smaller share and the solver keeps its speed.
-      const solving = get().phase === 'running', cloud = solving && ['vortices', 'wake', 'iso'].includes(get().look.view);
+      const solving = get().phase === 'running', cloud = solving && ['vortices', 'wake', 'iso'].includes(get().look.view), turbo = solving && get().turbo;
       if (now - since > 1000) {
         const fps = (n * 1000) / (now - since); n = 0; since = now; set({ fps });
         // Give up some sharpness before giving up smoothness.
-        slow = fps < (cloud ? 25 : 33) && solving ? slow + 1 : 0; if (slow >= 2 && sharp > 0.5) { sharp -= 0.25; slow = 0; }
+        slow = fps < (turbo ? 20 : cloud ? 25 : 33) && solving ? slow + 1 : 0; if (slow >= 2 && sharp > 0.5) { sharp -= 0.25; slow = 0; }
         if (!solving) sharp = 1;
       }
       canvas.parentElement?.style.setProperty('--wind', `${view.camera.windAngle()}deg`);
-      if (dt < 1000 && !get().show && (!cloud || now - drawn > 24)) { view.quality = cloud ? 0.5 : sharp; view.draw(get().look, dirty); dirty = false; drawn = now; n++; }
+      if (dt < 1000 && !get().show && (!(cloud || turbo) || now - drawn > (turbo ? 32 : 24))) { view.quality = cloud ? 0.5 : sharp; // Reading the air costs a quarter of a step, so on large grids it is done less often.
+        const renew = dirty === 'now' || (dirty && (!solving || now - renewed >= Math.min(100, Math.max(MOVING, 4 * stepMs)))); view.draw(get().look, renew); if (renew) { dirty = false; renewed = now; } drawn = now; n++; }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -70,7 +73,7 @@ export function attach(canvas: HTMLCanvasElement): () => void {
 }
 export const frameObject = (): void => view?.frame();
 let shape: Shape | null = null, where: FlowPlace | null = null, sealed: Uint32Array | null = null;
-function showFlow(): void { view?.setFlow(field, where ?? undefined); view?.setSealed(sealed); view?.setCustom(null); dirty = true; }
+function showFlow(): void { view?.setFlow(field, where ?? undefined); view?.setSealed(sealed); view?.setCustom(null); dirty = 'now'; }
 /** The newest complete data of the run on screen, live or saved. */
 export const current = (): RunData | null => latest;
 export const theView = (): View | null => view;
@@ -134,7 +137,7 @@ export function place(change: Partial<Placement>): void {
 }
 export function setSpeed(kmh: number): void { set({ kmh }); judge(); }
 export function configure(c: Partial<Pick<ReturnType<typeof get>, 'preset' | 'airflow' | 'turbo' | 'level' | 'wind' | 'air' | 'user'>>): void { set(c); judge(); }
-export const look = (l: Partial<Look>): void => { set({ look: { ...get().look, ...l } }); dirty = true; };
+export const look = (l: Partial<Look>): void => { set({ look: { ...get().look, ...l } }); dirty = 'now'; };
 
 export const reynolds = (kmh = get().kmh): number => ((kmh / 3.6) * Math.max(...get().size)) / airFrom(get().air).viscosity;
 /** Forces rescale with speed while the surface airflow stays the same kind (SPEC 7). */
@@ -146,7 +149,7 @@ function judge(): void {
 export const tunnelFor = (N: number): Tunnel => { const s = get(); return tunnel(s.size, s.frontal, N, s.placement?.ground ?? 'none', s.placement?.clearance ?? 0); };
 export const fits = (N: number): boolean => { const s = get(), t = tunnelFor(N); return t.bytes <= MEMORY_SHARE * (s.info?.totalMemory ?? 8 * 2 ** 30) && t.cells * 14 <= (s.gpu?.maxBinding ?? Infinity) * 64; };
 export const gridOf = (p: Preset): number => (p === 'Maximum' ? maximumN(tunnelFor, get().info?.totalMemory ?? 8 * 2 ** 30) : PRESETS[p]);
-export const secondsFor = (N: number): number => runSeconds(tunnelFor(N), 0.1, Math.max(50, get().mlups * 0.7)); // drawing takes the rest
+export const secondsFor = (N: number): number => runSeconds(tunnelFor(N), 0.1, Math.max(50, get().mlups * 0.85)); // drawing and recording take the rest
 
 export function togglePause(): void { const p = get().phase; if (p === 'running') set({ phase: 'paused' }); else if (p === 'paused') { set({ phase: 'running' }); wake?.(); } }
 let wake: (() => void) | null = null, partial: (() => void) | null = null;
@@ -175,7 +178,7 @@ export async function run(sure = false): Promise<void> {
     for (const a of ATTEMPTS) {
       for (const k of Object.values(history)) k.length = 0;
       freeFlow(); solver = await LbmSolver.create(device, g.model, { ...plan, ...(wind ? { wind: { alpha: wind, zref: Math.max(10 / g.tunnel.cell, size[2] / g.tunnel.cell) } } : {}), ...a.settings }); if (me !== token) { solver.dispose(); solver = null; return; }
-      const total = Math.ceil((RUN_LENGTH * N) / plan.U / 2) * 2, log = new HistoryLog(g.model.partCount); rec = new Recorder(solver, Math.ceil((DISCARD * N) / plan.U / 2) * 2, total); const mine = rec; for (const q of s.probes) if (!addToRun(q)) set({ notice: `${q.name} is inside the object or outside the tunnel, so it records nothing.` }); solver.afterPair = (enc, step) => mine.encode(enc, step);
+      const total = Math.ceil((RUN_LENGTH * N) / plan.U / 2) * 2, log = new HistoryLog(g.model.partCount); rec = new Recorder(solver, Math.ceil((DISCARD * N) / plan.U / 2) * 2, total); const mine = rec; for (const q of s.probes) if (!addToRun(q)) set({ notice: `${q.name} is inside the object or outside the tunnel, so it records nothing.` }); solver.afterPair = (pass, step) => mine.encode(pass, step);
       const meta = describe({ id, name: s.name, preset: s.preset, airflow: s.airflow, kmh: s.kmh, density: air.density, viscosity: air.viscosity, modelHash, level: s.level, attempt: a.tell, wind, check: s.check, user: s.user }, solver, g, p, { size, frontal: get().frontal });
       const flow = new FlowField(solver, rec); field = flow; showFlow(); set({ phase: 'running', busy: '', notice: a.tell, runId: id });
       const ok = await loop(me, solver, flow, mine, log, meta, total, areaCells, about); if (me !== token) return;
@@ -200,38 +203,55 @@ export async function thumbnail(): Promise<Uint8Array | null> {
 
 async function loop(me: number, q: LbmSolver, f: FlowField, r: Recorder, log: HistoryLog, meta: RunMeta, total: number, area: number, about: Omit<NonNullable<ReturnType<typeof get>['outcome']>, 'cd' | 'cl' | 'cs' | 'now'>): Promise<boolean> {
   const { U } = q.settings, N = q.model.N, health = new HealthCheck(q), files = window.aero.runs, id = meta.id;
-  let pairs = 1, checked = 0, shown = 0, rate = 0, kept = performance.now(), fresh = performance.now(), writing = 0, trouble = '', every = 0, next = 0, last = '';
+  let pairs = 1, checked = 0, shown = 0, cost = 0, kept = performance.now(), fresh = performance.now(), writing = 0, trouble = '', every = 0, next = 0, last = '', ended = kept, bad = false, taking = 0;
   const samples = Math.floor((total - r.from) / 10), plan = await snapshotPlan(meta.level, f.size); if (plan.count) { every = Math.max(1, samples / plan.count); next = every; } if (plan.note) meta.snapshotNote = plan.note;
   q.onForces = (s: ForceSample) => { const [x, y, z] = s.total.force; log.push(s); history.t.push((s.step * U) / N); history.cd.push(coefficient(x, U, area)); history.cs.push(coefficient(y, U, area)); history.cl.push(coefficient(z, U, area)); };
   const publish = (): void => {
     const h = history, i = h.t.length - 1; if (i < 0) return;
-    set({ progress: q.steps / total, secondsLeft: rate ? (total - q.steps) / rate : 0, outcome: { ...about, cd: estimate(h.t, h.cd), cl: estimate(h.t, h.cl, 0.01), cs: estimate(h.t, h.cs, 0.01), now: { cd: h.cd[i]!, cl: h.cl[i]!, cs: h.cs[i]! } } });
+    set({ progress: q.steps / total, secondsLeft: (((total - q.steps) / 2) * pace) / 1000, outcome: { ...about, cd: estimate(h.t, h.cd), cl: estimate(h.t, h.cl, 0.01), cs: estimate(h.t, h.cs, 0.01), now: { cd: h.cd[i]!, cl: h.cl[i]!, cs: h.cs[i]! } } });
     window.aero.progress(q.steps / total);
   };
   const write = (name: string, data: Uint8Array): void => { writing++; files.write(id, name, data).catch((e: Error) => { trouble = e.message; }).finally(() => { writing--; }); };
   partial = () => { // stopped by the user: keep what was measured, or nothing if the flow never settled
     void (r.samples ? files.write(id, 'history.bin', historyFile({ history: log.data() })).then(() => files.write(id, 'meta.json', metaFile({ ...meta, steps: q.steps }))) : files.remove(id)).then(refresh).catch(() => undefined);
   };
+  // Two short slices are kept queued, so the chip never waits for this code. Together they hold it no longer than one full slice.
+  const flight: { done: Promise<void>; n: number; at: number }[] = [], timed: number[] = []; let before = { ms: 0, n: 0 }, pace = 0;
+  const land = async (): Promise<void> => {
+    const s = flight.shift()!; await s.done; const now = performance.now(), ms = Math.max(0, now - Math.max(s.at, ended)); ended = now; pace = pace ? pace * 0.97 + (0.03 * ms) / s.n : ms / s.n;
+    // Two slices may be noticed at once, so they are timed in twos. The middle value leaves out those that shared the chip with a slow frame.
+    timed.push((ms + before.ms) / (s.n + before.n)); before = { ms, n: s.n }; if (timed.length > 9) timed.shift(); cost = [...timed].sort((a, b) => a - b)[timed.length >> 1]!; stepMs = cost / 2; dirty ||= true;
+  };
+  const settleAll = async (): Promise<void> => { while (flight.length) await land(); };
+  // Pictures of the flow are read back and written in order while the solver carries on.
+  let pictures: Promise<void> = Promise.resolve(), check: Promise<void> = Promise.resolve();
+  const picture = (): void => {
+    const step = q.steps, e = q.device.createCommandEncoder(); f.updateLive(e); const v = readTexture(q.device, f.live, f.size, e); v.catch(() => undefined); taking++;
+    pictures = pictures.then(async () => { const a = await v; if (me === token) write(`snap-${String(++meta.snapshots).padStart(4, '0')}.bin`, pack({ v: a, step: Float64Array.of(step) })); }).catch((x: Error) => { if (me === token) trouble = x.message; }).finally(() => { taking--; });
+  };
+  const inspect = (): void => { check = check.then(async () => { if (!((await health.maxSpeed()) <= SPEED_LIMIT)) bad = true; }); check.catch(() => undefined); };
   try {
     while (q.steps < total) {
-      if (get().phase === 'paused') { await new Promise<void>((ok) => { wake = ok; }); wake = null; }
-      if (me !== token) return false;
-      const t = performance.now(), n = Math.min(pairs, (total - q.steps) / 2); await q.slice(n); if (me !== token) return false;
-      const ms = performance.now() - t, want = (get().turbo ? 50 : sliceMs) * heat; pairs = Math.max(1, Math.min(64, Math.round(n * Math.min(2, want / Math.max(ms, 0.5)))));
-      rate = rate ? rate * 0.97 + 0.03 * ((2000 * n) / ms) : (2000 * n) / ms; dirty = true;
-      if (every && r.samples >= next && meta.snapshots < SNAPSHOTS.most) {
+      if (get().phase === 'paused') { await settleAll(); if (me !== token) return false; if (get().phase === 'paused') { await new Promise<void>((ok) => { wake = ok; }); wake = null; } }
+      if (me !== token) return false; if (bad) return false;
+      const rest = heat < 1, want = (get().turbo ? 50 : sliceMs) * heat, deep = !rest && cost < want * 1.5; // a pair longer than that is queued alone
+      if (cost) pairs = Math.max(1, Math.min(64, 2 * pairs, Math.round((deep ? want / 2 : want) / Math.max(cost, 0.02))));
+      const n = Math.min(pairs, (total - q.steps) / 2), done = q.slice(n); done.catch(() => undefined); flight.push({ done, n, at: performance.now() });
+      if (every && r.samples >= next && meta.snapshots + taking < SNAPSHOTS.most) {
         if (writing > 3) { every *= 2; meta.snapshotNote = 'The disk could not keep up, so fewer pictures of the flow were kept.'; next = r.samples + every; } // never dropped silently
-        else { next += every; const e = q.device.createCommandEncoder(); f.updateLive(e); q.device.queue.submit([e.finish()]); const v = await readTexture(q.device, f.live, f.size); if (me !== token) return false; write(`snap-${String(++meta.snapshots).padStart(4, '0')}.bin`, pack({ v, step: Float64Array.of(q.steps) })); }
+        else { next += every; if (taking > 2) await pictures; if (me !== token) return false; picture(); }
       }
-      if (q.steps - checked >= CHECK_EVERY) { checked = q.steps; if (!((await health.maxSpeed()) <= SPEED_LIMIT)) return false; }
-      if (heat < 1) await new Promise((ok) => setTimeout(ok, want));   // let the chip rest between slices
+      if (q.steps - checked >= CHECK_EVERY) { checked = q.steps; await check; inspect(); }
+      while (flight.length > (deep ? 1 : 0)) { await land(); if (me !== token) return false; }
+      if (rest) { await new Promise((ok) => setTimeout(ok, want)); ended = performance.now(); }   // let the chip rest between slices
       const now = performance.now(); if (now - shown > 250) { shown = now; publish(); }
-      if (now - kept > 60_000) { kept = now; meta.steps = q.steps; write('history.bin', historyFile({ history: log.data() })); write('meta.json', metaFile(meta)); }
-      if (r.samples > 8 && now - fresh > 5000 && (get().sheet === 'data' || get().look.custom)) { await publishData(meta, q, r, log); if (me !== token) return false; fresh = performance.now(); }
+      if (now - kept > 60_000) { await settleAll(); if (me !== token) return false; kept = now; meta.steps = q.steps; write('history.bin', historyFile({ history: log.data() })); write('meta.json', metaFile(meta)); }
+      if (r.samples > 8 && now - fresh > 5000 && (get().sheet === 'data' || get().look.custom)) { await settleAll(); if (me !== token) return false; await publishData(meta, q, r, log); if (me !== token) return false; fresh = performance.now(); }
       if (trouble && trouble !== last) { last = trouble; every = 0; set({ notice: `Part of the recording could not be saved: ${trouble}` }); }
     }
+    await settleAll(); await check; await pictures; if (me !== token) return false; if (bad) return false;
     partial = null; publish(); return (await health.maxSpeed()) <= SPEED_LIMIT;
-  } finally { health.dispose(); }
+  } finally { q.onForces = null; await pictures; health.dispose(); } // nothing late may land in the next attempt
 }
 
 /** Puts a saved run back on screen exactly as it was. */
