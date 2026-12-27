@@ -8,3 +8,4 @@ reference/seeded
 tests/fixtures/generated/
 test-results/
 .DS_Store
+SPEC.md
