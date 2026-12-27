@@ -130,10 +130,11 @@ Reference car (Ahmed body, 25° slant, fixed ground, Re 4.29e6), started from th
 |---|---|---|---|---|---|
 | Coarse | 64 | 0.10 million | 0.338 | +17.7% | Fails |
 | Normal | 128 | 0.44 million | 0.299 | +4.0% | **Passes** |
-| Fine | 256 | not known | not measured | | Not run to the end |
+| Fine | 256 | 2.00 million | 0.305 | +5.9% | **Passes** (2026-12-27) |
 
 - At Normal: Cl 0.354, y+ 71 on average, drag steady within 0.02% over the last 500 iterations, no grid faults. Two runs gave 0.2994 and 0.299.
-- **One grid passing is not proof of grid independence.** Cd fell by 0.039 from Coarse to Normal, and the next finer grid has not been finished: that run was cut off by a restart of the Mac. Part of the agreement at Normal may be luck.
+- **Fine (2026-12-27), one run:** Cd 0.3045, Cl 0.321, y+ 49 on average, no grid faults, 1,500 iterations in 12 min 39 s. Drag steady within 0.5% over the last 500 iterations in averages of 100; single iterations still swing between about 0.295 and 0.311.
+- **Normal and Fine agree within 2%, but this is not proof of grid independence.** Cd fell by 0.039 from Coarse to Normal, then rose by 0.005 to Fine. Because it changed direction, no grid-free value can be worked out from these three grids. Fine is further from the published value than Normal (+5.9% against +4.0%), so part of the agreement at Normal is luck. y+ also changes between the grids. Cl fell from 0.354 to 0.321 (9%) and has not settled with the grid.
 - A grid that has not passed on this Mac never gives the Checked badge. Coarse cannot.
 - Sample car at Normal: Cd 0.340, Cl 0.088, y+ 176, 0.39 million cells, 2 minutes. Its drag still wandered by 1.9% and 2.9% in two runs over the last 500 iterations (limit 1%), so it is marked Not settled, not Checked. The same car reads about 0.68 in Live mode at Preview.
 - Ball with holes at Coarse: wrapped in a closed skin, Cd 0.165, not settled. The flow behind a ball swings, which a steady method cannot follow.

@@ -15,7 +15,7 @@ import { ask } from './worker';
 
 /** Raise when the mesh or solver settings change: earlier gate results then no longer count. */
 export const RECIPE = 1;
-export const FINE: Record<Fine, { name: string; iterations: number; time: string }> = { 64: { name: 'Coarse', iterations: 800, time: 'under a minute' }, 128: { name: 'Normal', iterations: 1000, time: 'about 3 minutes' }, 256: { name: 'Fine', iterations: 1500, time: 'much longer, likely over half an hour,' } };
+export const FINE: Record<Fine, { name: string; iterations: number; time: string }> = { 64: { name: 'Coarse', iterations: 800, time: 'under a minute' }, 128: { name: 'Normal', iterations: 1000, time: 'about 3 minutes' }, 256: { name: 'Fine', iterations: 1500, time: 'about 13 minutes' } };
 export const PUBLISHED = 0.2875, GATE = 0.08;
 export interface GateResult { fine: Fine; cd: number; cl: number; passed: boolean; reasons: string[]; cells: number; when: string; chip: string; version: string; recipe: number }
 /** Cells along the object the results are read back on: as in Live at Standard, or fewer where the tunnel is very large. */
