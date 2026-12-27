@@ -14,6 +14,7 @@ Virtual wind tunnel for macOS (Electron + raw WebGPU). **The full specification 
 | `npm run test:physics` | Headless GPU physics tests against the C oracle |
 | `npm run test:import` | Import torture test |
 | `npm run test:ui` | Playwright driving Electron |
+| `scripts/run-ts.sh scripts/bench.ts` | Solver speed. `AEROLAB_PROFILE=Standard npx playwright test profile` times a whole run |
 
 ## Layout
 
@@ -44,6 +45,6 @@ tests/        physics/ unit/ import/ ui/ fixtures/
 
 Read [docs/measurements.md](docs/measurements.md) before making any accuracy claim in the app. Absolute drag reads far too high (Ahmed Cd 0.53 at Standard against 0.29) but falls steadily with the grid. Same-grid comparisons passed both halves of the trend check at Standard. At Preview the rear-wing control fails, so small add-on parts must not be judged there.
 
-Precision mode (OpenFOAM): the reference car passes the gate at Normal (Cd 0.299, +4.0%) and Fine (Cd 0.305, +5.9%), and fails at Coarse (+17.7%). Drag fell and then rose with the grid, so do not claim grid independence or that Fine is more accurate than Normal. Raise `RECIPE` in `src/app/precise.ts` whenever `precision/case.ts` changes the mesh or solver settings.
+Precision mode (OpenFOAM): the reference car passes the gate at Normal (Cd 0.299, +4.0%) every time and fails at Coarse (+17.7%). At Fine the value repeats (+5% to +7%) but its steadiness is luck: the same settings passed once and failed once, so do not claim that Fine passes. Drag fell and then rose with the grid, so do not claim grid independence or that Fine is more accurate than Normal. Raise `RECIPE` in `src/app/precise.ts` whenever `precision/case.ts` changes the mesh or solver settings.
 
 The wall model differs from SPEC section 5 and Appendix A in one line, agreed with the user on 2026-12-23: its slip is taken from the resting population so that edges conserve mass.

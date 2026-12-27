@@ -8,24 +8,25 @@ export interface CaseIn {
 }
 const v3 = (p: readonly number[]): string => `(${p.map((v) => +v.toPrecision(9)).join(' ')})`;
 const head = (object: string, cls = 'dictionary'): string => `FoamFile\n{\n    version 2.0;\n    format ascii;\n    class ${cls};\n    object ${object};\n}\n`;
-export function stl(s: Solid, name: string): string {
-  const o: string[] = [`solid ${name}`], p = s.positions, f = (i: number): string => `${p[i]!.toPrecision(9)} ${p[i + 1]!.toPrecision(9)} ${p[i + 2]!.toPrecision(9)}`;
-  for (let t = 0; t < s.index.length; t += 3) { const [a, b, c] = [3 * s.index[t]!, 3 * s.index[t + 1]!, 3 * s.index[t + 2]!], u = [0, 1, 2].map((i) => p[b + i]! - p[a + i]!), w = [0, 1, 2].map((i) => p[c + i]! - p[a + i]!), n = [u[1]! * w[2]! - u[2]! * w[1]!, u[2]! * w[0]! - u[0]! * w[2]!, u[0]! * w[1]! - u[1]! * w[0]!], l = Math.hypot(...n); if (!(l > 0)) continue; o.push(`facet normal ${n.map((q) => (q / l).toPrecision(6)).join(' ')}\nouter loop\nvertex ${f(a)}\nvertex ${f(b)}\nvertex ${f(c)}\nendloop\nendfacet`); }
-  return `${o.join('\n')}\nendsolid ${name}\n`;
+/** Written piece by piece, because millions of triangles do not fit in one piece of text. */
+export function* stl(s: Solid, name: string): Generator<string> {
+  let o: string[] = [`solid ${name}`]; const p = s.positions, f = (i: number): string => `${p[i]!.toPrecision(9)} ${p[i + 1]!.toPrecision(9)} ${p[i + 2]!.toPrecision(9)}`;
+  for (let t = 0; t < s.index.length; t += 3) { const [a, b, c] = [3 * s.index[t]!, 3 * s.index[t + 1]!, 3 * s.index[t + 2]!], u = [0, 1, 2].map((i) => p[b + i]! - p[a + i]!), w = [0, 1, 2].map((i) => p[c + i]! - p[a + i]!), n = [u[1]! * w[2]! - u[2]! * w[1]!, u[2]! * w[0]! - u[0]! * w[2]!, u[0]! * w[1]! - u[1]! * w[0]!], l = Math.hypot(...n); if (!(l > 0)) continue; o.push(`facet normal ${n.map((q) => (q / l).toPrecision(6)).join(' ')}\nouter loop\nvertex ${f(a)}\nvertex ${f(b)}\nvertex ${f(c)}\nendloop\nendfacet`); if (o.length > 5000) { yield `${o.join('\n')}\n`; o = []; } }
+  o.push(`endsolid ${name}\n`); yield o.join('\n');
 }
 /** Thickness of the first cell so that its centre sits near y+ 45, and how many layers reach the surface cell size. */
 export function layers(V: number, L: number, nu: number, cell: number): { first: number; n: number } {
   const Re = Math.max(1e3, (V * L) / nu), tau = V * Math.sqrt(0.0135 / Re ** (1 / 7)), first = Math.min((90 * nu) / tau, 0.5 * cell); return { first, n: Math.max(2, Math.min(10, 1 + Math.round(Math.log((0.45 * cell) / first) / Math.log(1.25)))) };
 }
-export interface Case { files: Record<string, string>; base: number; surfaceCell: number; first: number }
+export interface Case { files: Record<string, string | Iterable<string>>; base: number; surfaceCell: number; first: number }
 export function writeCase(c: CaseIn): Case {
   const S = Math.max(...c.size), top = Math.round(Math.log2(c.fine / 4)), cell = S / 4 / 2 ** top, b = S / 4, [lx, ly, lz] = c.size, rolls = c.ground !== 'none' && c.clearance < cell, z0 = c.ground === 'none' ? lz / 2 - 3 * S : rolls ? 0.75 * cell : -c.clearance, mid = ly / 2, first = layers(c.V, S, c.nu, cell);
   // An object that stands on the ground touches it in points or slivers no mesh can follow, so the ground is raised by part of a cell.
   const span = (lo: number, hi: number): number => Math.ceil((hi - lo) / b - 1e-6), nx1 = span(-4 * S, -S), nx2 = span(-S, lx + 8 * S), ny = 2 * Math.ceil((ly / 2 + 2.75 * S) / b), nz = span(z0, c.ground === 'none' ? lz / 2 + 3 * S : z0 + lz + 3 * S), x0 = -4 * S, x1 = -S, x2 = x1 + nx2 * b, y0 = mid - (ny * b) / 2, y1 = mid + (ny * b) / 2, z1 = z0 + nz * b, names = c.parts.map((_, i) => `p${i}`), xs = [x0, x1, x2];
   const pts = [z0, z1].flatMap((z) => [y0, y1].flatMap((y) => xs.map((x) => v3([x, y, z])))), at = (x: number, y: number, z: number): number => z * 6 + y * 3 + x, hex = (x: number): string => `(${[at(x, 0, 0), at(x + 1, 0, 0), at(x + 1, 1, 0), at(x, 1, 0), at(x, 0, 1), at(x + 1, 0, 1), at(x + 1, 1, 1), at(x, 1, 1)].join(' ')})`, q = (...n: number[]): string => `(${n.join(' ')})`, under = (x: number): string => q(at(x, 0, 0), at(x, 1, 0), at(x + 1, 1, 0), at(x + 1, 0, 0)), over = (x: number): string => q(at(x, 0, 1), at(x + 1, 0, 1), at(x + 1, 1, 1), at(x, 1, 1));
-  const patch = (n: string, type: string, faces: string[]): string => `${n} { type ${type}; faces (${faces.join(' ')}); }`, F: Record<string, string> = {}, add = (path: string, body: string, cls?: string): void => { F[path] = `${head(path.split('/').pop()!, cls)}\n${body}\n`; };
+  const patch = (n: string, type: string, faces: string[]): string => `${n} { type ${type}; faces (${faces.join(' ')}); }`, F: Case['files'] = {}, add = (path: string, body: string, cls?: string): void => { F[path] = `${head(path.split('/').pop()!, cls)}\n${body}\n`; };
   add('system/blockMeshDict', `scale 1;\nvertices (\n${pts.join('\n')}\n);\nblocks (\nhex ${hex(0)} (${nx1} ${ny} ${nz}) simpleGrading (1 1 1)\nhex ${hex(1)} (${nx2} ${ny} ${nz}) simpleGrading (1 1 1)\n);\nedges ();\nboundary (\n${[patch('inlet', 'patch', [q(at(0, 0, 0), at(0, 0, 1), at(0, 1, 1), at(0, 1, 0))]), patch('outlet', 'patch', [q(at(2, 0, 0), at(2, 1, 0), at(2, 1, 1), at(2, 0, 1))]), patch('sides', 'patch', [0, 1].flatMap((x) => [q(at(x, 0, 0), at(x + 1, 0, 0), at(x + 1, 0, 1), at(x, 0, 1)), q(at(x, 1, 0), at(x, 1, 1), at(x + 1, 1, 1), at(x + 1, 1, 0))])), patch('top', 'patch', [over(0), over(1)]), patch('approach', 'patch', [under(0)]), patch('ground', c.ground === 'none' ? 'patch' : 'wall', [under(1)])].join('\n')}\n);`);
-  c.parts.forEach((p, i) => { F[`constant/triSurface/p${i}.stl`] = stl(p, `p${i}`); });
+  c.parts.forEach((p, i) => { F[`constant/triSurface/p${i}.stl`] = { [Symbol.iterator]: () => stl(p, `p${i}`) }; });
   add('system/surfaceFeatureExtractDict', names.map((n) => `${n}.stl { extractionMethod extractFromSurface; includedAngle 150; subsetFeatures { nonManifoldEdges no; openEdges yes; } writeObj no; }`).join('\n'));
   const box = (n: string, lo: number[], hi: number[]): string => `${n} { type box; min ${v3(lo)}; max ${v3(hi)}; }`, inside = (n: string, l: number): string => `${n} { mode inside; levels ((1E15 ${l})); }`, wide = 0.12 * S;
   add('system/snappyHexMeshDict', `castellatedMesh true; snap true; addLayers true;
@@ -56,7 +57,7 @@ minFaceWeight 0.02; }
 mergeTolerance 1e-6;`);
   add('system/decomposeParDict', `numberOfSubdomains ${c.procs};\nmethod scotch;`);
   add('system/fvSchemes', 'ddtSchemes { default steadyState; }\ngradSchemes { default Gauss linear; grad(U) cellLimited Gauss linear 1; }\ndivSchemes { default none; div(phi,U) bounded Gauss linearUpwindV grad(U); div(phi,k) bounded Gauss upwind; div(phi,omega) bounded Gauss upwind; div((nuEff*dev2(T(grad(U))))) Gauss linear; }\nlaplacianSchemes { default Gauss linear limited 0.5; }\ninterpolationSchemes { default linear; }\nsnGradSchemes { default limited 0.5; }\nwallDist { method meshWave; }');
-  const smooth = 'solver smoothSolver; smoother GaussSeidel; tolerance 1e-8; relTol 0.1; nSweeps 1;'; add('system/fvSolution', `solvers { p { solver GAMG; smoother GaussSeidel; tolerance 1e-7; relTol 0.05; } Phi { $p; relTol 0.01; } U { ${smooth} } k { ${smooth} } omega { ${smooth} } }\nSIMPLE { nNonOrthogonalCorrectors 0; consistent yes; }\npotentialFlow { nNonOrthogonalCorrectors 5; }\nrelaxationFactors { equations { U 0.7; k 0.5; omega 0.5; } }\ncache { grad(U); }`);
+  const smooth = 'solver smoothSolver; smoother GaussSeidel; tolerance 1e-8; relTol 0.1; nSweeps 1;'; add('system/fvSolution', `solvers { p { solver GAMG; smoother GaussSeidel; tolerance 1e-7; relTol 0.05; } Phi { $p; relTol 0.01; } U { ${smooth} } k { ${smooth} } omega { ${smooth} } }\nSIMPLE { nNonOrthogonalCorrectors 0; consistent yes; }\npotentialFlow { nNonOrthogonalCorrectors 5; }\nrelaxationFactors { equations { U 0.7; k 0.5; omega 0.5; } }\ncache { grad(U); grad(p); grad(k); grad(omega); }`);
   const force = (n: string, p: string): string => `${n} { type forces; libs (forces); patches (${p}); rho rhoInf; rhoInf ${c.rho}; CofR ${v3(c.about)}; writeControl timeStep; writeInterval 1; log no; }`, end = 'writeControl writeTime;', every = 'writeControl timeStep; writeInterval 50;', g = c.grid;
   add('system/controlDict', `application simpleFoam; startFrom latestTime; startTime 0; stopAt endTime; endTime ${c.iterations}; deltaT 1; writeControl timeStep; writeInterval ${c.iterations}; purgeWrite 1; writeFormat binary; writePrecision 8; timeFormat general; timePrecision 6; runTimeModifiable true;
 functions
@@ -80,6 +81,7 @@ ${g ? `air { type sets; libs (sampling); ${end} setFormat raw; interpolationSche
   return { files: F, base: b, surfaceCell: cell, first: first.first };
 }
 /** The tools in order. `mpi` steps run on all processes. */
+// Tried and dropped: renumberMesh (10% faster) and more processes (14 of 15 cores, 1.2 times faster). The sample car then sometimes blew up, see docs/measurements.md.
 export const STEPS: { id: string; say: string; args: string[]; mpi: boolean }[] = [
   { id: 'edges', say: 'Finding sharp edges', args: ['surfaceFeatureExtract'], mpi: false }, { id: 'block', say: 'Making the outer grid', args: ['blockMesh'], mpi: false }, { id: 'split', say: 'Sharing the work between cores', args: ['decomposePar', '-force'], mpi: false }, { id: 'mesh', say: 'Fitting the grid to the object', args: ['snappyHexMesh', '-overwrite', '-parallel'], mpi: true },
   { id: 'check', say: 'Checking the grid', args: ['checkMesh', '-constant', '-parallel'], mpi: true }, { id: 'start', say: 'Making a first guess', args: ['potentialFoam', '-parallel'], mpi: true }, { id: 'solve', say: 'Solving', args: ['simpleFoam', '-parallel'], mpi: true },

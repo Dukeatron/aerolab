@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RunStore } from '../../electron/runs';
+import { stl } from '../../precision/case';
 import { Context } from '../../src/analysis/catalogue';
 import type { RunData } from '../../src/analysis/run';
 import { fft } from '../../src/analysis/signal';
@@ -64,4 +65,10 @@ it('transforms signals with stored tables to the last digit', () => {
 it('copies only the flow pictures of a run into an exported folder', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'aerolab-copy-')), id = '20260101000000-abcde', to = join(dir, 'out'); mkdirSync(join(dir, id)); mkdirSync(to); for (const f of ['snap-0001.bin', 'snap-0002.bin', 'meta.json', 'snap-1.bin']) writeFileSync(join(dir, id, f), f);
   const s = new RunStore(dir); expect(await s.copySnapshots(id, to)).toBe(2); expect(readdirSync(to).sort()).toEqual(['snap-0001.bin', 'snap-0002.bin']); expect(readFileSync(join(to, 'snap-0002.bin'), 'utf8')).toBe('snap-0002.bin'); await expect(s.copySnapshots('../x', to)).rejects.toThrow();
+  expect(await s.copySnapshots('20260101000000-zzzzz', to)).toBe(0); // deleted while still on screen
+});
+
+it('writes a surface in pieces that make one whole STL file', () => {
+  const n = 12_000, positions = Float32Array.from({ length: 9 * n }, (_, i) => Math.floor(i / 9) + [0, 0, 0, 1, 0, 0, 0, 1, 0][i % 9]!), pieces = [...stl({ positions, index: Uint32Array.from({ length: 3 * n }, (_, i) => i) }, 'p0')], lines = pieces.join('').split('\n');
+  expect(pieces.length).toBeGreaterThan(2); expect(lines).toHaveLength(7 * n + 3); expect(lines[0]).toBe('solid p0'); expect(lines.at(-2)).toBe('endsolid p0'); expect(lines.filter((l) => l === 'endfacet')).toHaveLength(n); expect(lines).not.toContain(undefined); expect(lines.slice(1, -2).every((l) => l !== '')).toBe(true);
 });

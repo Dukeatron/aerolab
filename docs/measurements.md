@@ -130,10 +130,11 @@ Reference car (Ahmed body, 25° slant, fixed ground, Re 4.29e6), started from th
 |---|---|---|---|---|---|
 | Coarse | 64 | 0.10 million | 0.338 | +17.7% | Fails |
 | Normal | 128 | 0.44 million | 0.299 | +4.0% | **Passes** |
-| Fine | 256 | 2.00 million | 0.305 | +5.9% | **Passes** (2026-12-27) |
+| Fine | 256 | 2.00 million | 0.305 | +5.9% | **Unreliable**: the same settings passed once and failed once (2026-12-27) |
 
 - At Normal: Cl 0.354, y+ 71 on average, drag steady within 0.02% over the last 500 iterations, no grid faults. Two runs gave 0.2994 and 0.299.
-- **Fine (2026-12-27), one run:** Cd 0.3045, Cl 0.321, y+ 49 on average, no grid faults, 1,500 iterations in 12 min 39 s. Drag steady within 0.5% over the last 500 iterations in averages of 100; single iterations still swing between about 0.295 and 0.311.
+- **Fine (2026-12-27), first run:** Cd 0.3045, Cl 0.321, y+ 49 on average, no grid faults, 1,500 iterations in 12 min 39 s. Drag steady within 0.5% over the last 500 iterations in averages of 100; single iterations still swing between about 0.295 and 0.311.
+- **The Fine pass was partly luck (found later the same day).** The same settings run again gave Cd 0.3053 (+6.2%) but drag still moved by 1.2%, over the 1% limit. Five Fine runs, two with these settings and three with a different process count or cell order, read Cd 0.303 to 0.307 (+5% to +7%), and two of the five passed. Ending each run at other points after iteration 1,000 would have passed only 8% to 37% of the time. The drag value repeats; its steadiness does not. At Normal three new runs all passed, moving by 0.04% or less (Cd 0.2986 to 0.2991), and in the one checked this way every window did.
 - **Normal and Fine agree within 2%, but this is not proof of grid independence.** Cd fell by 0.039 from Coarse to Normal, then rose by 0.005 to Fine. Because it changed direction, no grid-free value can be worked out from these three grids. Fine is further from the published value than Normal (+5.9% against +4.0%), so part of the agreement at Normal is luck. y+ also changes between the grids. Cl fell from 0.354 to 0.321 (9%) and has not settled with the grid.
 - A grid that has not passed on this Mac never gives the Checked badge. Coarse cannot.
 - Sample car at Normal: Cd 0.340, Cl 0.088, y+ 176, 0.39 million cells, 2 minutes. Its drag still wandered by 1.9% and 2.9% in two runs over the last 500 iterations (limit 1%), so it is marked Not settled, not Checked. The same car reads about 0.68 in Live mode at Preview.
@@ -144,3 +145,30 @@ Reference car (Ahmed body, 25° slant, fixed ground, Re 4.29e6), started from th
 - 42 of 126 quantities do not apply to a steady average. They say so instead of showing a value.
 - Not supported: wind profile near the ground, spinning parts other than wheels, wheels set by the axle sliders. The app says so.
 - Also found: the Vortices and Wake views slowed a live run to a tenth of its speed or less (0.5 to 0.9% of the run per second against 10%). During a run they now draw at up to 40 fps and half sharpness, which restores 9%. `tests/ui/speed.spec.ts` holds this.
+
+## Faster, same answers (2026-12-27, sample car, Apple M5 Pro, branch `optimisations`)
+
+Reproduce with `scripts/run-ts.sh scripts/bench.ts` and, after `npm run build`, `AEROLAB_PROFILE=Standard npx playwright test profile`. Other programs were open, so times vary by a few per cent.
+
+| Whole run in the app | Before | After |
+|---|---|---|
+| Preview | 11.1 s | 9.7 to 10.3 s |
+| Standard | 67 and 70 s | 46 to 51 s |
+| Fine | 515 s | 382 s |
+
+- **The solver now walks memory in one line of 256 cells per work group instead of blocks of 32 × 2 × 2.** Blocks read memory out of order. Solver alone: 2,280 to 3,000 million cell updates per second at N 96, 2,380 to 3,040 at N 160, no real change at N 64. Every stored value and force equals the old kernel's in eight cases (car, Ahmed body, spheres; f16, f32, three slabs, wind profile; 200 to 1,000 steps).
+- **What is left is small.** A kernel that only moves the data, with no physics, reaches about 3,550. No rewrite of this scheme on this grid can be much more than 1.2 times faster than now. Several times faster needs fewer cells, such as nested grids, which is a different method and needs a new oracle.
+- Tried, no gain: scalars instead of arrays, sizes written into the shader, work groups of 128, 512 and 1,024. Switching off the shader's bounds checks gave 2% and is not worth it.
+- Tried and dropped: sharing the code of the inlet and outlet planes (another 6% to 9%). It rounds differently there, so after 200 steps about half the stored values differ in their last digits.
+- Import of 600 parts: 4,234 to 16 ms. Checking 1.2 million triangles for holes: 6,827 to 280 ms. One spectrum: 2.7 to 0.65 ms. Results equal the old code's; `tests/unit/faster.test.ts` holds this.
+
+OpenFOAM, tried on the reference car at Fine and the sample car at Normal:
+
+| Change | Speed | Result |
+|---|---|---|
+| Keep all gradients (`cache`) | 1.05 times | Identical forces. **Kept** |
+| 14 processes instead of 10 | 1.2 times | 1 of 12 short runs of the sample car blew up, 0 of 12 with 10. Dropped |
+| `renumberMesh` | 1.1 times | 3 of 9 runs of the sample car blew up. Both Fine runs failed the gate. Dropped |
+| `renumber` in GAMG, `DICGaussSeidel`, larger coarsest level | none or slower | Dropped |
+
+The mesher does not give exactly the same grid twice, so repeated runs differ slightly.

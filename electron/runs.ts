@@ -23,7 +23,7 @@ export class RunStore {
   async remove(id: string, prefix = ''): Promise<void> { const d = this.dir(id); if (!prefix) { await rm(d, { recursive: true, force: true }); return; } for (const f of await readdir(d)) if (NAME.test(f) && f.startsWith(prefix)) await rm(join(d, f)); }
   /** Copies the flow pictures to a folder. On the same disk macOS shares the space (`cp -c`), so gigabytes take no time and no room. */
   async copySnapshots(id: string, to: string): Promise<number> {
-    const d = this.dir(id), from = (await readdir(d)).filter((f) => /^snap-\d{4}\.bin$/.test(f)).map((f) => join(d, f)); if (!from.length) return 0;
+    const d = this.dir(id), all = await readdir(d).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return [] as string[]; throw e; }), from = all.filter((f) => /^snap-\d{4}\.bin$/.test(f)).map((f) => join(d, f)); if (!from.length) return 0;
     const cloned = await new Promise<boolean>((ok) => { execFile('/bin/cp', ['-c', ...from, to], (e) => ok(!e)); });
     if (!cloned) for (const f of from) await copyFile(f, join(to, basename(f))); return from.length;
   }

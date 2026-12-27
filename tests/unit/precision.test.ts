@@ -28,7 +28,7 @@ describe('surfaces for Precision mode', () => {
 });
 describe('case and verdict', () => {
   const c = writeCase({ parts: [box([0, 0, 0], [1, 0.4, 0.3])], size: [1, 0.4, 0.3], clearance: 0.05, ground: 'moving', V: 40, nu: 1.5e-5, rho: 1.2, area: 0.12, wheels: [], fine: 128, iterations: 1000, procs: 4, about: [0.5, 0.2, 0] });
-  it('writes only plain numbers and its own names', () => { for (const [f, t] of Object.entries(c.files)) { expect(f).toMatch(/^[\w./]+$/); expect(t, f).not.toMatch(/NaN|undefined|Infinity|#calc|codeStream|coded/); } });
+  it('writes only plain numbers and its own names', () => { for (const [f, t] of Object.entries(c.files)) { expect(f).toMatch(/^[\w./]+$/); expect(typeof t === 'string' ? t : [...t].join(''), f).not.toMatch(/NaN|undefined|Infinity|#calc|codeStream|coded/); } });
   it('puts the first cell where wall functions work', () => { const u = 40 * Math.sqrt(0.0135 / (40 / 1.5e-5) ** (1 / 7)); expect((0.5 * c.first * u) / 1.5e-5).toBeGreaterThan(30); expect((0.5 * c.first * u) / 1.5e-5).toBeLessThan(100); });
   it('gives Checked only when every condition holds', () => {
     const ok = meshReport('    cells:            1234\nMesh OK.\n'), flat = Array.from({ length: 600 }, () => 0.3); expect(ok.cells).toBe(1234); expect(judge(ok, flat, 70, true).ok).toBe(true); expect(judge(ok, flat, 70, false).ok).toBe(false); expect(judge(ok, flat, 20, true).ok).toBe(false); expect(judge(ok, flat, NaN, true).ok).toBe(false); expect(judge(ok, flat.slice(0, 400), 70, true).ok).toBe(false);

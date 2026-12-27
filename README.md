@@ -17,7 +17,7 @@ The app is signed only for local use, not with a paid Apple Developer ID. A Mac 
 
 Live results are marked **Trend only**. Use them to compare designs run with the same settings at Standard or finer, not as exact values. Drag on the reference car reads well above the published value (about 80% at Standard), and comes down steadily with a finer grid.
 
-**Precision mode** gives drag closer to the real value. It uses [OpenFOAM](https://www.openfoam.com), which AeroLab finds but never installs; the Setup panel shows the command. On the reference car it reads 4% high at the Normal grid, 6% high at Fine and 18% high at Coarse. Fine takes over four times as long as Normal and is not more accurate on that car. A result is marked **Checked** only when its grid is sound, its drag is steady, and the reference car has passed on your Mac at the same grid.
+**Precision mode** gives drag closer to the real value. It uses [OpenFOAM](https://www.openfoam.com), which AeroLab finds but never installs; the Setup panel shows the command. On the reference car it reads 4% high at the Normal grid, 6% high at Fine and 18% high at Coarse. Fine takes several times as long as Normal and is not more accurate on that car. Its drag often does not settle within the 1% limit: with the same settings the reference car passed once and failed once. Use Normal. A result is marked **Checked** only when its grid is sound, its drag is steady, and the reference car has passed on your Mac at the same grid.
 
 The measurements are in [docs/measurements.md](docs/measurements.md).
 
