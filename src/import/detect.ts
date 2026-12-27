@@ -21,7 +21,7 @@ const CLOSED: Record<string, [program: string, fix: string]> = {
   x_b: ['a Parasolid program', step('File > Export or Save As and pick STEP')],
 };
 export function closedFormat(name: string): ImportError | null {
-  const c = CLOSED[/\.(x_[tb])$/i.exec(name)?.[1]?.toLowerCase() ?? extension(name)];
+  const key = /\.(x_[tb])$/i.exec(name)?.[1]?.toLowerCase() ?? extension(name), c = Object.hasOwn(CLOSED, key) ? CLOSED[key] : undefined;
   return c ? new ImportError('closed', `This file is in a private format that only ${c[0]} can read.`, c[1]) : null;
 }
 
@@ -31,7 +31,7 @@ export function detect(name: string, b: Uint8Array): string {
   const latin = (n: number) => new TextDecoder('latin1').decode(b.subarray(0, n));
   const head = latin(4096), t = head.replace(/^\u00ef\u00bb\u00bf/, '').trimStart();
   if (head.startsWith('glTF')) return 'glb';
-  if (head.startsWith('PK\u0003\u0004')) return ['3mf', 'usdz', 'kmz', 'amf'].includes(ext) ? ext : 'zip';
+  if (head.startsWith('PK\u0003\u0004')) return ['3mf', 'usdz', 'kmz', 'amf'].includes(ext) || closedFormat(name) ? ext : 'zip';
   if (head.startsWith('PXR-USDC')) return 'usdc';
   if (t.startsWith('#usda')) return 'usda';
   if (head.startsWith('BLENDER') || (ext === 'blend' && (v.byteLength > 4 && (v.getUint32(0) === 0x28b52ffd || v.getUint16(0) === 0x1f8b)))) return 'blend';
@@ -51,5 +51,5 @@ export function detect(name: string, b: Uint8Array): string {
   if (/^solid\b/.test(t) && /facet|endsolid/.test(t)) return 'stl';
   if (b.length > 6 && v.getUint16(0, true) === 0x4d4d && v.getUint32(2, true) <= b.length) return '3ds';
   if (/^\s*(v|vn|vt|o|g|mtllib)\s+\S/m.test(head) && /^\s*v\s+-?[\d.]/m.test(new TextDecoder('latin1').decode(b.subarray(0, 1 << 20)))) return 'obj';
-  return { stp: 'step', igs: 'iges', vrml: 'wrl', vtp: 'vtk', usd: 'usdc' }[ext] ?? ext;
+  const other = { stp: 'step', igs: 'iges', vrml: 'wrl', vtp: 'vtk', usd: 'usdc' } as Record<string, string>; return Object.hasOwn(other, ext) ? other[ext]! : ext;
 }

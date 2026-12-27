@@ -12,7 +12,8 @@ export type Badge = 'Trend only' | 'Not settled' | 'Checked';
 /** What must travel with every exported number. */
 export const provenance = (m: RunMeta, badge: Badge): string[] => [`AeroLab ${m.mode} run "${m.name}", ${m.created}`, `Solver ${m.solver}, ${m.preset} grid (N ${m.N}), ${m.kmh} km/h, ground ${m.ground}, surface air ${m.airflow}, wall model ${m.wallModel ? 'on' : 'off'}`, `Blockage ${(m.blockage * 100).toFixed(1)}%, trust: ${badge}. The ± covers unsteady air only, not grid error.`, 'Computer simulation. Estimated values.'];
 const AXIS_FILES = 'x runs along the airflow, y across, z up. Arrays are indexed [z, y, x].';
-export interface MeshIn { positions: Float32Array; index: Uint32Array }
+export interface MeshIn { positions: Float32Array; index: Uint32Array; /** The mesh is a simpler copy of a very detailed model. */ simpler?: boolean }
+export const SIMPLER = 'The surface mesh is a simpler copy of this very detailed model. The simulation used the full model.';
 /** Value of a per-cell surface field at each mesh vertex, from the nearest boundary cells. */
 export function onMesh(x: Context, f: Float32Array, mesh: Float32Array): Float32Array {
   const m = x.r.meta, [X, Y, Z] = m.dims, at = x.once('surfmap', () => new Map(Array.from(x.r.surface.cells, (k, c) => [k, c]))), out = new Float32Array(mesh.length / 3); let last = 0;
@@ -20,7 +21,7 @@ export function onMesh(x: Context, f: Float32Array, mesh: Float32Array): Float32
 }
 /** Yields one file at a time, so nothing but the current one is in memory. */
 export function* everything(x: Context, badge: Badge, mesh: MeshIn): Generator<[string, Uint8Array]> {
-  const r = x.r, m = r.meta, notes = provenance(m, badge), used = entriesFor(m.type), dictionary: Record<string, unknown>[] = [], numbers: (string | number)[][] = [];
+  const r = x.r, m = r.meta, notes = [...provenance(m, badge), ...(mesh.simpler ? [SIMPLER] : [])], used = entriesFor(m.type), dictionary: Record<string, unknown>[] = [], numbers: (string | number)[][] = [];
   for (const e of used) {
     const v = e.value(x), row: Record<string, unknown> = { id: e.id, name: e.name, group: e.group, unit: e.unit, class: classIn(r.meta, e.id, e.cls), definition: e.plain, formula: e.formula };
     if (v.kind === 'none') row.missing = v.why; else if (v.kind === 'field') row.file = v.where === 'air' ? `air_${v.id}.npy` : `surface.csv, column ${v.id}`; else if (v.kind === 'number') { row.file = 'numbers.csv'; row.value = v.value; if (v.error !== undefined) row.plus_minus = v.error; numbers.push([e.id, e.name, v.value, v.error ?? '', e.unit, e.cls, badge]); }

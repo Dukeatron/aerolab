@@ -6,7 +6,7 @@ import { cpus, totalmem } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, protocol, screen, session } from 'electron';
 import type { MacInfo } from './api';
-import { importFiles, readFiles } from './importer';
+import { importFiles, readAll, readFiles } from './importer';
 import { type Ask, Precision } from './precision';
 import { buildMenu } from './menu';
 import { RunStore } from './runs';
@@ -103,7 +103,7 @@ void app.whenReady().then(() => {
   ipcMain.handle('choose', async () => win ? (await dialog.showOpenDialog(win, { properties: ['openFile', 'openDirectory', 'multiSelections'], message: 'Choose a 3D model, a ZIP file or a folder' })).filePaths : []);
   ipcMain.handle('import', async (_e, paths: string[], o: { deflection?: number; time?: number }) => {
     try {
-      const files = (await Promise.all(paths.map(readFiles))).flat(), r = await importFiles({ files, ...o });
+      const files = await readAll(paths), r = await importFiles({ files, ...o });
       if (r.ok) app.addRecentDocument(paths[0]!);
       return r;
     } catch { return { ok: false, reason: 'damaged', message: 'This file could not be opened.', fix: 'Check that it still exists and that you are allowed to read it.' }; }

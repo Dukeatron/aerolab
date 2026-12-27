@@ -144,7 +144,7 @@ interface SolverBackend {
 
 Detect the type from file contents, not only the extension. Accept ZIP files and folders, and find textures, `.mtl` and `.bin` files that belong together. For animated or rigged models, bake the pose at frame 0 and offer a frame slider.
 
-**Any geometry is acceptable:** open surfaces, holes, flipped normals, duplicate faces, self-intersections, zero-thickness sheets, interiors, loose parts, millions of triangles. For point clouds and PLY files with no faces, turn points into cells and close the gaps between them, labelled "approximate surface". There is no triangle limit: load in chunks, voxelize in tiles, and show a simplified copy above 1 million triangles while simulating the full one.
+**Any geometry is acceptable:** open surfaces, holes, flipped normals, duplicate faces, self-intersections, zero-thickness sheets, interiors, loose parts, millions of triangles. For point clouds and PLY files with no faces, turn points into cells and close the gaps between them, labelled "approximate surface". There is no triangle limit: load in chunks, voxelize in tiles, and show a simplified copy above 4 million triangles while simulating the full one.
 
 Only three things stop a run, each with a plain explanation and a fix: no shape in the file, a damaged or closed-format file, or not enough memory for even the Preview grid.
 

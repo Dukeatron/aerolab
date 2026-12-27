@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { zipSync } from 'fflate';
 import { drop, modelFile, open, type Session } from './app';
 
 let s: Session;
@@ -41,6 +42,12 @@ test('marks results from previous settings', async () => {
   await s.page.locator('#grid').selectOption('Preview'); await expect(s.page.getByTestId('badge')).toHaveText('From previous settings');
   await s.page.locator('#grid').selectOption('Standard'); await expect(s.page.getByTestId('badge')).not.toHaveText('From previous settings');
   await s.page.locator('#angle').fill('5'); await s.page.locator('#angle').press('Enter'); await expect(s.page.getByTestId('badge')).toHaveText('From previous settings');
+});
+
+test('opens a dropped ZIP that has the model in a ZIP inside it', async () => {
+  const f = join(s.dir, 'download.zip'); writeFileSync(f, zipSync({ 'source/car.zip': zipSync({ 'car.obj': new Uint8Array(readFileSync(modelFile(s.dir, 'Car'))) }) })); await drop(s.page, f);
+  await expect(s.page.locator('.top span')).toHaveText('download', { timeout: 20_000 }); await expect(phase('ready')).toBeVisible(); await expect(s.page.locator('#type')).toHaveValue('vehicle');
+  await drop(s.page, modelFile(s.dir, 'Car')); await expect(s.page.locator('.top span')).toHaveText('car', { timeout: 20_000 });
 });
 
 test('explains a file it cannot open and keeps the current model', async () => {

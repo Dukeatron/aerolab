@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SHOW } from '../geometry/display';
 import { PRESETS, type Preset } from '../geometry/tunnel';
 import type { ObjectType } from '../import/understand';
 import { SPEED } from '../import/understand';
@@ -76,6 +77,7 @@ export function Setup() {
     {p.hidden.size > 0 && <p className="note">{p.hidden.size === 1 ? '1 part is' : `${p.hidden.size} parts are`} hidden. See Parts under Advanced.</p>}
     {mach > 0.3 && <p className="note warn">Above about 360 km/h, air compresses and shock waves form. Those are not simulated.</p>}
     {sensitiveToSurface(reynolds()) && <div className="note">At this size and speed, results are sensitive to surface finish. <button type="button" className="link" disabled={busy || !!s.checking} onClick={() => void runBoth()}>Run both</button> smooth and turbulent surface air to see the range.</div>}
+    {s.triangles > SHOW && <p className="note">This model is very detailed, so the picture shows a simpler copy. The simulation uses the full model.</p>}
     {[...s.notes, ...s.warnings].map((w) => <p className="note" key={w}>{w}</p>)}
     <div className="go">{['running', 'paused', 'preparing'].includes(s.phase) ? <button type="button" onClick={stop}>Stop</button>
       : <button type="button" className="primary" data-testid="run" disabled={s.phase === 'opening' || !s.mlups || !!s.precise || (s.mode === 'precision' && !s.foam?.version)} onClick={() => void run()}>Run</button>}</div>

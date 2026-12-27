@@ -4,7 +4,8 @@ import { BufferTarget, CanvasSource, Mp4OutputFormat, Output } from 'mediabunny'
 import { CATALOGUE, fieldScale, numbers } from '../analysis/catalogue';
 import { referenceError } from '../analysis/reference';
 import { SURFACES, surfaceField } from '../analysis/surface';
-import { everything, onMesh, provenance } from '../export/folder';
+import { SHOW } from '../geometry/display';
+import { everything, onMesh, provenance, SIMPLER } from '../export/folder';
 import { glb, json, vtp } from '../export/formats';
 import { report } from '../export/report';
 import { rgb, stops } from '../render/theme';
@@ -35,12 +36,12 @@ export const exportJson = () => step('Writing the file', async () => { const x =
 export const exportSurface = (kind: 'glb' | 'vtp', id: string) => step('Writing the surface', async () => {
   const x = run(), s = shapeOnScreen()!, d = SURFACES.find((q) => q.id === id)!, v = surfaceField(id, x.r), k = fieldScale(d.unit, x), on = onMesh(x, v, s.positions); if (kind === 'vtp') { await save(`${title()}.vtp`, vtp(s.positions, s.index, [{ name: d.name.replace(/\W+/g, '_'), data: on.map((q) => q * k) }])); return; }
   const [lo, hi] = rangeOf(v, d.signed), ramp = stops(d.signed ? 'pressure' : 'speed', false).map(rgb), c = new Uint8Array(on.length * 4), linear = (q: number) => (q <= 0.04045 ? q / 12.92 : ((q + 0.055) / 1.055) ** 2.4); on.forEach((q, i) => { const t = Math.max(0, Math.min(3.999, ((q - lo) / (hi - lo)) * 4)), j = Math.floor(t); for (let a = 0; a < 3; a++) c[4 * i + a] = Math.round(255 * linear(ramp[j]![a]! + (ramp[j + 1]![a]! - ramp[j]![a]!) * (t - j))); c[4 * i + 3] = 255; });
-  await save(`${title()}.glb`, glb(s.positions, s.index, c, { field: d.name, unit: d.unit === 'q' ? 'Pa' : d.unit === 'V' ? 'km/h' : '', low: lo * k, high: hi * k, class: d.cls, notes: provenance(x.r.meta, badge()) }));
+  await save(`${title()}.glb`, glb(s.positions, s.index, c, { field: d.name, unit: d.unit === 'q' ? 'Pa' : d.unit === 'V' ? 'km/h' : '', low: lo * k, high: hi * k, class: d.cls, notes: [...provenance(x.r.meta, badge()), ...(s.triangles > SHOW ? [SIMPLER] : [])] }));
 });
 export const exportReport = () => step('Writing the report', async () => { const x = run(), v = theView(), b = v && await picture(v, 1600, 900, 'image/jpeg'), url = b && await new Promise<string>((ok) => { const f = new FileReader(); f.onload = () => ok(f.result as string); f.readAsDataURL(b); }), ref = referenceError(x.r.meta.N, get().checks); await save(`${title()} report.html`, new TextEncoder().encode(report(x, badge(), get().report, url || null, x.r.meta.type === 'vehicle' ? `On the closest grid checked, the reference car reads ${ref.percent}% too high in Live mode.` : 'No reference shape resembles this object, so its error is unknown.'))); });
 /** Writes every quantity and raw field into a new folder. */
 export const exportAll = () => step('Exporting all data', async () => {
-  const x = run(), s = shapeOnScreen()!, to = await window.aero.exportFolder(`${title()} data`); if (!to) return; let n = 0; for (const [name, data] of everything(x, badge(), { positions: s.positions, index: s.index })) { await window.aero.exportFile(to.token, name, data); progress(`Exporting all data, ${++n} files`); }
+  const x = run(), s = shapeOnScreen()!, to = await window.aero.exportFolder(`${title()} data`); if (!to) return; let n = 0; for (const [name, data] of everything(x, badge(), { positions: s.positions, index: s.index, simpler: s.triangles > SHOW })) { await window.aero.exportFile(to.token, name, data); progress(`Exporting all data, ${++n} files`); }
   for (const f of (await window.aero.runs.files(x.r.meta.id)).filter((q) => q.name.startsWith('snap-'))) { const d = await window.aero.runs.read(x.r.meta.id, f.name); if (d) { await window.aero.exportFile(to.token, f.name, d); progress(`Exporting all data, ${++n} files`); } } set({ notice: `${n} files were written to ${to.path}` });
 });
 /** One file that reopens the run on any Mac. Snapshots are left out when they would make it unwieldy. */

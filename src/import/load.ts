@@ -26,6 +26,7 @@ import { CAD, closedFormat, detect, DIRECT, extension } from './detect';
 import { installDom, offline } from './dom';
 import { InlineDraco } from './draco';
 import { type Files, ImportError, type ImportedModel, type Part } from './types';
+import { aside, skippedNote, unpack } from './unpack';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface LoadOptions {
@@ -39,6 +40,8 @@ export interface LoadOptions {
   draco?: string;
   /** Overrides the Blender location. Null disables it. */
   blender?: string | null;
+  /** When to give up on Blender, in ms since 1970. The helper is ended at 180 s and could not clean up after that. */
+  until?: number;
 }
 const BLENDER = '/Applications/Blender.app/Contents/MacOS/Blender';
 const text = (b: Uint8Array): string => new TextDecoder().decode(b);
@@ -59,6 +62,21 @@ function items(t: any): any[] {
   return out;
 }
 const base = (p: string): string => p.split(/[\\/]/).pop()!.toLowerCase();
+const folders = (p: string): string[] => p.toLowerCase().split(/[\\/]/).slice(0, -1);
+/** The files that belong with a model, nearest folder first: two models may each have their own scene.bin. */
+function nearest(files: Files, name: string): Files {
+  const home = folders(name), away = (p: string): number => { const f = folders(p); let k = 0; while (k < f.length && f[k] === home[k]) k++; return home.length + f.length - 2 * k; };
+  return new Map([...files].map((f) => ({ f, d: away(f[0]) })).sort((a, b) => a.d - b.d).map((q) => q.f));
+}
+/** A file that a model refers to: at the path it gives, or else the nearest one with that name. */
+function companion(near: Files, name: string, url: string): Uint8Array | undefined {
+  const path = name.split(/[\\/]/).slice(0, -1); for (const s of url.split(/[\\/]/)) if (s === '..') path.pop(); else if (s && s !== '.') path.push(s);
+  const exact = path.join('/'), want = base(url); if (near.has(exact)) return near.get(exact);
+  let found: Uint8Array | undefined; for (const [n, b] of near) { if (n.toLowerCase() === exact.toLowerCase()) return b; if (!found && base(n) === want) found = b; }
+  return found;
+}
+/** One file per bare name, for readers that take a flat list. */
+const flat = (near: Files): Files => { const out: Files = new Map(); for (const [n, b] of near) if (!out.has(base(n))) out.set(base(n), b); return out; };
 
 /** World-space triangles of everything in a three.js scene, with instances and skeletons applied. */
 export function flatten(root: Object3D): Part[] {
@@ -91,14 +109,13 @@ function pose(root: Object3D, clips: any[] | undefined, time: number, notes: str
   notes.push(`Animated model, held at ${time.toFixed(2)} s of ${Number(clips[0].duration).toFixed(2)} s.`);
 }
 
-async function direct(kind: string, data: Uint8Array, files: Files, o: LoadOptions): Promise<ImportedModel> {
+async function direct(name: string, kind: string, data: Uint8Array, files: Files, o: LoadOptions): Promise<ImportedModel> {
   const notes: string[] = [], manager = offline();
   // Companion files come from the dropped folder or archive. Anything else resolves to an empty file, never the network.
   manager.setURLModifier((url) => {
     if (/^(data|blob):/.test(url)) return url;
-    const want = base(decodeURIComponent(url));
-    for (const [n, b] of files) if (base(n) === want) return `data:application/octet-stream;base64,${Buffer.from(b).toString('base64')}`;
-    return 'data:application/octet-stream;base64,';
+    let path = url; try { path = decodeURIComponent(url); } catch { /* a bare % in a file name */ }
+    const b = companion(files, name, path); return `data:application/octet-stream;base64,${b ? Buffer.from(b).toString('base64') : ''}`;
   });
   const geom = (g: BufferGeometry, up: 'y' | 'z' | null): ImportedModel => {
     const pos = g.getAttribute('position');
@@ -129,7 +146,7 @@ async function direct(kind: string, data: Uint8Array, files: Files, o: LoadOptio
       return scene(r, r.scale.x !== 1 ? 1 : null, 'y'); // the loader turns Z-up files and applies metersPerUnit
     }
     case '3mf': {
-      const xml = Object.entries(unzipSync(data)).find(([n]) => /\.model$/i.test(n)), u = xml && /<model[^>]*\bunit="(\w+)"/.exec(text(xml[1]))?.[1];
+      const xml = Object.entries(unzipSync(data, { filter: (f) => /\.model$/i.test(f.name) }))[0], u = xml && /<model[^>]*\bunit="(\w+)"/.exec(text(xml[1]))?.[1];
       return scene(new ThreeMFLoader(manager).parse(own(data)), TO_M[u ?? 'millimeter'] ?? 1e-3, 'z');
     }
     case 'amf': return scene(new AMFLoader(manager).parse(own(data)), 1e-3, 'z'); // the loader converts to millimetres
@@ -176,7 +193,7 @@ async function assimp(name: string, data: Uint8Array, files: Files, kind: string
   const a = await req('assimpjs')(), list = new a.FileList();
   const clean = base(name), ext = extension(clean);
   list.AddFile(ext === kind || !kind ? clean : `${clean}.${kind}`, data);
-  for (const [n, b] of files) if (base(n) !== clean) list.AddFile(base(n), b);
+  for (const [n, b] of flat(files)) if (n !== clean) list.AddFile(n, b);
   const r = a.ConvertFileList(list, 'assjson');
   if (!r.IsSuccess() || !r.FileCount()) throw new Error(`Assimp: ${r.GetErrorCode?.() ?? 'could not open the file'}`);
   const j = JSON.parse(text(r.GetFile(0).GetContent())) as any, parts: Part[] = [];
@@ -197,17 +214,18 @@ async function assimp(name: string, data: Uint8Array, files: Files, kind: string
 /** Exports through the user's own Blender, with scripts in the file disabled. */
 async function blender(name: string, data: Uint8Array, files: Files, o: LoadOptions): Promise<ImportedModel | null> {
   const app = o.blender === undefined ? BLENDER : o.blender;
-  if (!app || !existsSync(app)) return null;
+  const left = Math.min(120_000, (o.until ?? Infinity) - Date.now());
+  if (!app || !existsSync(app) || left < 1000) return null;
   const dir = await mkdtemp(join(tmpdir(), 'aerolab-blender-'));
   try {
     const src = join(dir, base(name)), out = join(dir, 'aerolab-export.glb');
-    for (const [n, b] of files) await writeFile(join(dir, base(n)), b);
+    for (const [n, b] of flat(files)) await writeFile(join(dir, n), b);
     await writeFile(src, data);
     const ext = extension(name), read = ext === 'blend' ? 'pass' : ext === 'abc' ? 'bpy.ops.wm.read_homefile(use_empty=True)\nbpy.ops.wm.alembic_import(filepath=a[0], as_background_job=False)' : 'raise SystemExit(3)';
     const py = `import bpy,sys\na=sys.argv[sys.argv.index("--")+1:]\n${read}\nbpy.ops.export_scene.gltf(filepath=a[1],export_format="GLB",export_apply=True,export_materials="NONE",export_animations=False)`;
     const args = ['--background', '--factory-startup', '--disable-autoexec', ...(ext === 'blend' ? [src] : []), '--python-exit-code', '4', '--python-expr', py, '--', src, out];
-    await new Promise<void>((ok, bad) => execFile(app, args, { timeout: 120_000, maxBuffer: 1 << 26 }, (e) => (e ? bad(e) : ok())));
-    const m = await direct('glb', new Uint8Array(await readFile(out)), new Map(), o);
+    await new Promise<void>((ok, bad) => execFile(app, args, { timeout: left, killSignal: 'SIGKILL', maxBuffer: 1 << 26 }, (e) => (e ? bad(e) : ok())));
+    const m = await direct(out, 'glb', new Uint8Array(await readFile(out)), new Map(), o);
     return { ...m, format: ext, via: 'blender' };
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
@@ -222,37 +240,37 @@ function usable(m: ImportedModel): boolean {
 const RANK = [...CAD, 'glb', 'gltf', 'fbx', 'usdz', 'usdc', 'usda', '3mf', 'dae', 'blend', 'obj', 'lwo', '3ds', 'wrl', 'ply', 'stl', 'amf', 'vtk'];
 
 /** Opens a set of files that belong together: one model, a folder, or an archive. */
-export async function loadModel(files: Files, o: LoadOptions = {}): Promise<ImportedModel> {
+export async function loadModel(files: Files, options: LoadOptions = {}): Promise<ImportedModel> {
+  const o = { until: Date.now() + 165_000, ...options };
   installDom();
-  const req = o.require ?? createRequire(import.meta.url), all: Files = new Map();
-  let unpacked = 0;
-  for (const [n, b] of files) {
-    if (b.length && detect(n, b) === 'zip') {
-      let inner: Record<string, Uint8Array>;
-      try { inner = unzipSync(b, { filter: (f) => (unpacked += f.originalSize) < 4 * 2 ** 30 }); }
-      catch { throw new ImportError('damaged', 'This ZIP file is damaged and cannot be unpacked.', 'Download or create the ZIP again.'); }
-      for (const [k, v] of Object.entries(inner)) if (!k.endsWith('/') && !/(^|\/)(__MACOSX|\._)/.test(k)) all.set(k, v);
-    } else all.set(n, b);
-  }
+  const req = o.require ?? createRequire(import.meta.url), { files: all, zipped, skipped } = unpack(files), problem = skipped.find((q) => !aside(q.path))?.why;
+  if (skipped.length && ![...all.values()].some((b) => b.length)) throw problem ?? skipped[0]!.why;
   if (![...all.values()].some((b) => b.length)) throw new ImportError('empty', 'This file is empty.', 'Export or download the model again.');
   const ranked = [...all].filter(([, b]) => b.length).map(([n, b]) => ({ n, b, kind: detect(n, b) }))
     .filter((f) => !/^(mtl|bin|png|jpe?g|tga|dds|tiff?|bmp|webp|hdr|txt|md|pdf|html?)$/.test(f.kind))
     .sort((a, b) => (RANK.indexOf(a.kind) + 1 || 99) - (RANK.indexOf(b.kind) + 1 || 99) || b.b.length - a.b.length);
-  if (!ranked.length) throw new ImportError('no-shape', 'There is no 3D shape in this file.', 'Drop a 3D model, such as STL, OBJ, GLB or STEP.');
-  let opened = false;
+  if (!ranked.length) throw problem ?? new ImportError('no-shape', 'There is no 3D shape in this file.', 'Drop a 3D model, such as STL, OBJ, GLB or STEP.');
+  const models = ranked.filter((f) => DIRECT.includes(f.kind) || CAD.includes(f.kind) || f.kind === 'blend');
+  let opened = false, shut: ImportError | null = null;
   for (const f of ranked) {
+    const near = nearest(all, f.n);
     const tries: (() => Promise<ImportedModel | null>)[] = [];
-    if (DIRECT.includes(f.kind)) tries.push(() => direct(f.kind, f.b, all, o));
+    if (DIRECT.includes(f.kind)) tries.push(() => direct(f.n, f.kind, f.b, near, o));
     if (CAD.includes(f.kind)) tries.push(() => cad(f.kind, f.b, o, req));
     const closed = closedFormat(f.n);
-    if (closed && !DIRECT.includes(f.kind) && !CAD.includes(f.kind)) { if (ranked.length === 1) throw closed; continue; }
-    if (f.kind !== 'blend') tries.push(() => assimp(f.n, f.b, all, f.kind, req));
-    tries.push(() => blender(f.n, f.b, all, o));
+    if (closed && !DIRECT.includes(f.kind) && !CAD.includes(f.kind)) { shut ??= closed; continue; }
+    if (f.kind !== 'blend') tries.push(() => assimp(f.n, f.b, near, f.kind, req));
+    tries.push(() => blender(f.n, f.b, near, o));
     for (const t of tries) {
-      try { const m = await t(); if (m) { opened = true; if (usable(m)) return m; } } catch { /* the next reader may cope */ }
+      try { const m = await t(); if (m) { opened = true; if (usable(m)) {
+        if (models.length > 1 && models.some((q) => zipped.has(q.n))) m.notes.push(`There are ${models.length} model files here. This is ${f.n.split('/').pop()}. To use another, unpack the ZIP and drop that file on its own.`);
+        m.notes.push(...skippedNote(skipped));
+        return m;
+      } } } catch { /* the next reader may cope */ }
     }
   }
   if (ranked[0]!.kind === 'blend' && !(o.blender ?? existsSync(BLENDER))) throw new ImportError('closed', 'Opening Blender files needs Blender, which is not installed.', 'In Blender, choose File > Export > glTF 2.0 and drop the .glb file here.');
+  if (!opened && (shut ?? problem)) throw shut ?? problem;
   if (opened) throw new ImportError('no-shape', 'This file opened, but there is no 3D shape in it.', 'Check that the model was included when it was exported.');
   throw new ImportError('damaged', 'This file is damaged or incomplete, so its shape could not be read.', 'Export it again, if possible as STL, GLB or STEP.');
 }
