@@ -123,6 +123,7 @@ void app.whenReady().then(() => {
     const base = join(r.filePaths[0], String(name).replace(/[/:\\]/g, '-').replace(/^\.+/, '') || 'AeroLab data'); let path = base; for (let i = 2; existsSync(path); i++) path = `${base} ${i}`; mkdirSync(path); const token = randomUUID(); folders.set(token, path); return { token, path };
   });
   ipcMain.handle('export:file', async (_e, token: string, name: string, data: Uint8Array) => { const dir = folders.get(token); if (!dir || !/^[A-Za-z0-9][A-Za-z0-9 _-]*\.[a-z0-9]{2,5}$/.test(name)) throw new Error('Not an export folder'); await writeFile(join(dir, name), data); });
+  ipcMain.handle('export:snapshots', async (_e, token: string, id: string) => { const dir = folders.get(token); if (!dir) throw new Error('Not an export folder'); return store.copySnapshots(id, dir); });
   ipcMain.handle('project:read', async (_e, p: string) => { try { return extname(p) === '.aerolab' && (await stat(p)).size < 2e9 ? await readFile(p) : null; } catch { return null; } });
   ipcMain.handle('save', async (_e, name: string, data: Uint8Array) => {
     const r = win && await dialog.showSaveDialog(win, { defaultPath: join(app.getPath('pictures'), name.replace(/[/:]/g, '-')) });

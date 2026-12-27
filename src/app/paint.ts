@@ -38,5 +38,6 @@ export function show(entry: string, as?: 'slice' | 'iso'): void {
   const r = current(), v = theView(); if (!r || !v) return; const c = paintOn(v, r, entry, get().kmh); if (!c) return;
   set({ sheet: '' }); look({ custom: c, average: true, view: c.where === 'surface' ? 'surface' : as ?? 'slice', level: c.signed ? c.hi * 0.4 : (c.lo + c.hi) / 2 });
 }
+// A run that has left the screen is let go, so a new one does not have to share the memory with it.
 // Keep a painted field up to date while a run goes on, with its range locked so colours keep their meaning.
-useApp.subscribe((s, old) => { if (s.data === old.data || !s.look.custom) return; const r = current(), v = theView(); if (r && v) { const f = fieldOf(r, s.look.custom.id, s.kmh); if (f) v.setCustom(f.texture, r.half.region.size); } });
+useApp.subscribe((s, old) => { if (s.data !== old.data && !current()) forget(); if (s.data === old.data || !s.look.custom) return; const r = current(), v = theView(); if (r && v) { const f = fieldOf(r, s.look.custom.id, s.kmh); if (f) v.setCustom(f.texture, r.half.region.size); } });

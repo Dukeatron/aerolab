@@ -25,6 +25,7 @@ export function bounds(parts: readonly Part[]): Box {
   }
   return b;
 }
+const join = (a: Box, b: Box): Box => ({ min: a.min.map((v, i) => Math.min(v, b.min[i]!)) as Vec3, max: a.max.map((v, i) => Math.max(v, b.max[i]!)) as Vec3 });
 export const size = (b: Box): Vec3 => [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
 
 const word = (list: string) => new RegExp(`(^|[^a-z])(${list})s?([^a-z]|$)`, 'i');
@@ -38,18 +39,21 @@ const NAMES: [ObjectType, RegExp][] = [
 
 export function understand(m: ImportedModel, fileName = ''): Understanding {
   const split = (s: string) => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-.0-9]+/g, ' ');
-  const boxes = m.parts.map((p) => bounds([p])), all = size(bounds(m.parts)), diag = Math.hypot(...all);
+  const boxes = m.parts.map((p) => bounds([p])), none = bounds([]);
+  // The box around all parts but one, from running unions: reading every corner again for each part takes minutes with many parts.
+  const before = [none], after = [none]; for (const b of boxes) before.push(join(before.at(-1)!, b)); for (const b of [...boxes].reverse()) after.push(join(after.at(-1)!, b));
+  const without = (i: number): Vec3 => size(join(before[i]!, after[boxes.length - 1 - i]!)), diag = Math.hypot(...size(before.at(-1)!));
   // Scenery: large flat sheets, or things named as such, but never everything.
   let hidden = m.parts.flatMap((p, part) => {
     if (m.parts.length < 2) return [];
-    const s = size(boxes[part]!).sort((a, b) => a - b), others = size(bounds(m.parts.filter((_, i) => i !== part)));
+    const s = size(boxes[part]!).sort((a, b) => a - b), others = without(part);
     const flat = s[0]! < 0.02 * s[2]! && s[1]! > 0.5 * s[2]!, bigger = Math.hypot(...s) > 1.3 * Math.hypot(...others);
     if (flat && bigger) return [{ part, why: 'A large flat sheet around the model' }];
     if (SCENERY.test(split(p.name)) && (flat || Math.hypot(...s) > 0.5 * diag)) return [{ part, why: `Named "${p.name}"` }];
     return [];
   });
   if (hidden.length === m.parts.length) hidden = [];
-  const gone = new Set(hidden.map((h) => h.part)), kept = m.parts.filter((_, i) => !gone.has(i)), s = size(bounds(kept));
+  const gone = new Set(hidden.map((h) => h.part)), kept = m.parts.filter((_, i) => !gone.has(i)), s = size(boxes.reduce((a, b, i) => (gone.has(i) ? a : join(a, b)), none));
   const wheels = m.parts.flatMap((p, i) => (!gone.has(i) && WHEEL.test(p.name) && !NOT_WHEEL.test(p.name) ? [i] : []));
   const ax = ['x', 'y', 'z'] as const, up = m.up ?? 'z', u = ax.indexOf(up), [a, b] = [0, 1, 2].filter((i) => i !== u) as [number, number];
   const text = split([fileName, ...kept.map((p) => p.name)].join(' ')), long = Math.max(s[a]!, s[b]!), short = Math.min(s[a]!, s[b]!);

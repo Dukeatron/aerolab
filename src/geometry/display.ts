@@ -12,8 +12,8 @@ export function lighter(positions: Float32Array, index: Uint32Array, triPart: Ui
   throw new Error('No lighter copy fits');
 }
 /** Slots for an open-addressing hash table that stays at most half full. */
-const slots = (n: number): number => 2 ** Math.ceil(Math.log2(2 * n + 2));
-const mix = (a: number, b: number, c: number): number => { let h = Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca6b) ^ Math.imul(c, 0xc2b2ae35); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); return (h ^ (h >>> 13)) >>> 0; };
+export const slots = (n: number): number => 2 ** Math.ceil(Math.log2(2 * n + 2));
+export const mix = (a: number, b: number, c: number): number => { let h = Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca6b) ^ Math.imul(c, 0xc2b2ae35); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); return (h ^ (h >>> 13)) >>> 0; };
 
 /** Merges vertices on a grid and drops triangles that collapse or repeat. The full model is simulated.
  *  Null as soon as more than `most` vertices or triangles would remain. Fixed tables, because Map and plain arrays overflow on very large scans. */

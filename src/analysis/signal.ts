@@ -1,13 +1,16 @@
 // Signals over time (SPEC 7.5). `dt` is the time between values.
+const tables = new Map<string, Float64Array>();
+/** A table worked out once: thousands of transforms of a few lengths are needed after each run. */
+const table = (kind: string, n: number, f: (i: number) => number): Float64Array => { const k = kind + n; let t = tables.get(k); if (!t) { t = Float64Array.from({ length: n }, (_, i) => f(i)); tables.set(k, t); } return t; };
 /** In-place radix-2 FFT. */
 export function fft(re: Float64Array, im: Float64Array): void {
   const n = re.length; for (let i = 1, j = 0; i < n; i++) { let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { [re[i], re[j]] = [re[j]!, re[i]!]; [im[i], im[j]] = [im[j]!, im[i]!]; } }
-  for (let len = 2; len <= n; len <<= 1) { const a = (-2 * Math.PI) / len; for (let i = 0; i < n; i += len) for (let k = 0; k < len / 2; k++) { const c = Math.cos(a * k), s = Math.sin(a * k), p = i + k, q = p + len / 2, x = re[q]! * c - im[q]! * s, y = re[q]! * s + im[q]! * c; re[q] = re[p]! - x; im[q] = im[p]! - y; re[p]! += x; im[p]! += y; } }
+  for (let len = 2; len <= n; len <<= 1) { const a = (-2 * Math.PI) / len, C = table('cos', len / 2, (k) => Math.cos(a * k)), S = table('sin', len / 2, (k) => Math.sin(a * k)); for (let i = 0; i < n; i += len) for (let k = 0; k < len / 2; k++) { const c = C[k]!, s = S[k]!, p = i + k, q = p + len / 2, x = re[q]! * c - im[q]! * s, y = re[q]! * s + im[q]! * c; re[q] = re[p]! - x; im[q] = im[p]! - y; re[p]! += x; im[p]! += y; } }
 }
 const mean = (v: ArrayLike<number>): number => { let s = 0; for (let i = 0; i < v.length; i++) s += v[i]!; return s / v.length; };
 export interface Spectrum { f: number[]; power: number[]; /** 95% limits. */ low: number[]; high: number[]; segments: number }
 function segments(v: ArrayLike<number>, n: number): { re: Float64Array; im: Float64Array }[] {
-  const out: { re: Float64Array; im: Float64Array }[] = []; for (let at = 0; at + n <= v.length; at += n >> 1) { const re = new Float64Array(n), im = new Float64Array(n); let m = 0; for (let i = 0; i < n; i++) m += v[at + i]!; m /= n; for (let i = 0; i < n; i++) re[i] = (v[at + i]! - m) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n)); fft(re, im); out.push({ re, im }); } return out;
+  const out: { re: Float64Array; im: Float64Array }[] = [], hann = table('hann', n, (i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n)); for (let at = 0; at + n <= v.length; at += n >> 1) { const re = new Float64Array(n), im = new Float64Array(n); let m = 0; for (let i = 0; i < n; i++) m += v[at + i]!; m /= n; for (let i = 0; i < n; i++) re[i] = (v[at + i]! - m) * hann[i]!; fft(re, im); out.push({ re, im }); } return out;
 }
 const lengthFor = (n: number): number => Math.max(8, 2 ** Math.floor(Math.log2(Math.max(8, n / 2.5))));
 /** Welch's method: Hann windows, half overlap. Power density, so its integral over f is the variance. */

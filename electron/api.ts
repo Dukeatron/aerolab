@@ -32,6 +32,8 @@ export interface AeroApi {
   /** Asks where to put a new folder. Null when cancelled. */
   exportFolder(name: string): Promise<{ token: string; path: string } | null>;
   exportFile(token: string, name: string, data: Uint8Array): Promise<void>;
+  /** Copies a run's flow pictures into an exported folder on disk, and says how many. */
+  exportSnapshots(token: string, id: string): Promise<number>;
   /** Reads an .aerolab file, and nothing else. */
   readProject(path: string): Promise<Uint8Array | null>;
   saveFile(name: string, data: Uint8Array): Promise<boolean>;

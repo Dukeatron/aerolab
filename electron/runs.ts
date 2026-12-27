@@ -1,6 +1,7 @@
 // Saved runs: one folder each in Application Support (SPEC 10). Names are checked, so a page can never reach outside.
-import { mkdir, readdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 
 const ID = /^[a-z0-9][a-z0-9-]{3,60}$/, NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,60}\.(json|bin|png)$/;
 export class RunStore {
@@ -20,5 +21,11 @@ export class RunStore {
   async files(id: string): Promise<{ name: string; bytes: number }[]> { try { const d = this.dir(id); return await Promise.all((await readdir(d)).filter((f) => NAME.test(f)).map(async (name) => ({ name, bytes: (await stat(join(d, name))).size }))); } catch { return []; } }
   /** Deletes a whole run, or with `prefix` only its files starting with it (used to thin out snapshots). */
   async remove(id: string, prefix = ''): Promise<void> { const d = this.dir(id); if (!prefix) { await rm(d, { recursive: true, force: true }); return; } for (const f of await readdir(d)) if (NAME.test(f) && f.startsWith(prefix)) await rm(join(d, f)); }
+  /** Copies the flow pictures to a folder. On the same disk macOS shares the space (`cp -c`), so gigabytes take no time and no room. */
+  async copySnapshots(id: string, to: string): Promise<number> {
+    const d = this.dir(id), from = (await readdir(d)).filter((f) => /^snap-\d{4}\.bin$/.test(f)).map((f) => join(d, f)); if (!from.length) return 0;
+    const cloned = await new Promise<boolean>((ok) => { execFile('/bin/cp', ['-c', ...from, to], (e) => ok(!e)); });
+    if (!cloned) for (const f of from) await copyFile(f, join(to, basename(f))); return from.length;
+  }
   async free(): Promise<number> { await mkdir(this.root, { recursive: true }); const s = await statfs(this.root); return s.bavail * s.bsize; }
 }

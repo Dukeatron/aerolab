@@ -1,12 +1,35 @@
 // Clean closed surfaces for Precision mode: the original where it is watertight, otherwise a smooth skin around the voxel model.
+import { mix, slots } from './display';
+
 export interface Mesh { positions: Float32Array; index: Uint32Array }
-/** Joins equal corners and drops empty triangles. Null when an edge is open, shared by more than two faces, or runs the same way twice. Faces point outwards. */
-export function closed(m: Mesh, size: number): Mesh | null {
-  const e = size * 1e-6, at = new Map<string, number>(), id = new Uint32Array(m.positions.length / 3), pos: number[] = []; for (let i = 0; i < id.length; i++) { const p = [0, 1, 2].map((a) => m.positions[3 * i + a]!), k = p.map((v) => Math.round(v / e)).join(','); let j = at.get(k); if (j === undefined) { j = pos.length / 3; pos.push(...p); at.set(k, j); } id[i] = j; }
-  const idx: number[] = [], n = pos.length / 3, edges = new Map<number, number>(); let vol = 0;
-  for (let t = 0; t < m.index.length; t += 3) { const [a, b, c] = [id[m.index[t]!]!, id[m.index[t + 1]!]!, id[m.index[t + 2]!]!]; if (a === b || b === c || a === c) continue; idx.push(a, b, c); for (const [p, q] of [[a, b], [b, c], [c, a]] as const) { const k = p * n + q; if (edges.has(k)) return null; edges.set(k, 1); } const P = (i: number, x: number) => pos[3 * i + x]!; vol += P(a, 0) * (P(b, 1) * P(c, 2) - P(b, 2) * P(c, 1)) - P(a, 1) * (P(b, 0) * P(c, 2) - P(b, 2) * P(c, 0)) + P(a, 2) * (P(b, 0) * P(c, 1) - P(b, 1) * P(c, 0)); }
-  if (idx.length < 12 || !(Math.abs(vol) > size ** 3 * 1e-12)) return null; for (const k of edges.keys()) if (!edges.has((k % n) * n + Math.floor(k / n))) return null; if (vol < 0) for (let i = 0; i < idx.length; i += 3) { const s = idx[i + 1]!; idx[i + 1] = idx[i + 2]!; idx[i + 2] = s; } return { positions: Float32Array.from(pos), index: Uint32Array.from(idx) };
+/** One clean surface per part, with equal corners of the whole model joined and empty triangles dropped. Faces point outwards.
+ *  Null when any part has an edge that is open, shared by more than two faces, or run the same way twice. */
+export function closedParts(positions: Float32Array, index: Uint32Array, triPart: ArrayLike<number>, parts: number, size: number): Mesh[] | null {
+  // Fixed tables, because Map and text keys are slow and overflow on large models.
+  const e = size * 1e-6, n = positions.length / 3, room = slots(n), ids = new Int32Array(room), id = new Uint32Array(n), at = new Int32Array(3 * n), pos = new Float32Array(3 * n); let count = 0;
+  for (let i = 0; i < n; i++) {
+    const x = Math.round(positions[3 * i]! / e), y = Math.round(positions[3 * i + 1]! / e), z = Math.round(positions[3 * i + 2]! / e); let q = mix(x, y, z) & (room - 1);
+    for (; ids[q]; q = (q + 1) & (room - 1)) { const o = 3 * (ids[q]! - 1); if (at[o] === x && at[o + 1] === y && at[o + 2] === z) break; }
+    if (!ids[q]) { at[3 * count] = x; at[3 * count + 1] = y; at[3 * count + 2] = z; for (let a = 0; a < 3; a++) pos[3 * count + a] = positions[3 * i + a]!; ids[q] = ++count; } id[i] = ids[q]! - 1;
+  }
+  const first = new Uint32Array(parts + 1), tris = index.length / 3; for (let t = 0; t < tris; t++) first[triPart[t]! + 1]!++; for (let p = 0; p < parts; p++) first[p + 1]! += first[p]!;
+  const order = new Uint32Array(tris), next = first.slice(); for (let t = 0; t < tris; t++) order[next[triPart[t]!]!++] = t;
+  const out: Mesh[] = [], local = new Int32Array(count); // place of a corner in its own part, plus one
+  for (let p = 0; p < parts; p++) {
+    const from = first[p]!, most = first[p + 1]! - from, idx = new Uint32Array(3 * most), size2 = slots(3 * most), seen = new Int32Array(size2), ends = new Uint32Array(6 * most), used: number[] = []; let k = 0, m = 0, vol = 0;
+    const find = (a: number, b: number): number => { let q = mix(a, b, 0) & (size2 - 1); for (; seen[q]; q = (q + 1) & (size2 - 1)) { const o = 2 * (seen[q]! - 1); if (ends[o] === a && ends[o + 1] === b) break; } return q; };
+    for (let i = 0; i < most; i++) {
+      const t = 3 * order[from + i]!, a = id[index[t]!]!, b = id[index[t + 1]!]!, c = id[index[t + 2]!]!; if (a === b || b === c || a === c) continue;
+      for (let s = 0; s < 3; s++) { const u = s === 0 ? a : s === 1 ? b : c, v = s === 0 ? b : s === 1 ? c : a, q = find(u, v); if (seen[q]) return null; ends[2 * m] = u; ends[2 * m + 1] = v; seen[q] = ++m; if (!local[u]) { used.push(u); local[u] = used.length; } idx[k++] = local[u]! - 1; }
+      const P = (v: number, x: number): number => pos[3 * v + x]!; vol += P(a, 0) * (P(b, 1) * P(c, 2) - P(b, 2) * P(c, 1)) - P(a, 1) * (P(b, 0) * P(c, 2) - P(b, 2) * P(c, 0)) + P(a, 2) * (P(b, 0) * P(c, 1) - P(b, 1) * P(c, 0));
+    }
+    if (k < 12 || !(Math.abs(vol) > size ** 3 * 1e-12)) return null; for (let i = 0; i < m; i++) if (!seen[find(ends[2 * i + 1]!, ends[2 * i]!)]) return null;
+    if (vol < 0) for (let i = 0; i < k; i += 3) { const s = idx[i + 1]!; idx[i + 1] = idx[i + 2]!; idx[i + 2] = s; }
+    const own = new Float32Array(3 * used.length); used.forEach((v, i) => { for (let a = 0; a < 3; a++) own[3 * i + a] = pos[3 * v + a]!; local[v] = 0; }); out.push({ positions: own, index: idx.slice(0, k) });
+  }
+  return out;
 }
+export const closed = (m: Mesh, size: number): Mesh | null => closedParts(m.positions, m.index, new Uint8Array(m.index.length / 3), 1, size)?.[0] ?? null;
 /** A closed skin around solid cells (surface nets), smoothed but never moved more than half a cell. In metres on the object. */
 export function wrap(flags: Uint8Array, dims: readonly number[], cell: number, shift: readonly number[]): Mesh {
   const [X, Y, Z] = dims as [number, number, number], full = flags.map((v) => (v === 1 ? 1 : 0)), step = [1, X, X * Y];
